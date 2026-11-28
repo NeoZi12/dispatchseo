@@ -313,6 +313,24 @@ export async function resolvesPublic(host: string): Promise<boolean> {
   }
 }
 
+/** The address has no DNS record at all, on the bare name and on www: no
+ *  site exists there (a typo, a domain never registered). Only a definite
+ *  "no such name" answer counts; a timeout or a resolver error is unknown,
+ *  never missing. */
+async function addressMissing(host: string): Promise<boolean> {
+  const gone = async (h: string): Promise<boolean> => {
+    try {
+      await lookup(h, { all: true, verbatim: true });
+      return false;
+    } catch (e) {
+      const code = (e as { code?: string } | null)?.code;
+      return code === "ENOTFOUND" || code === "ENODATA";
+    }
+  };
+  if (!(await gone(host))) return false;
+  return host.startsWith("www.") ? true : gone(`www.${host}`);
+}
+
 type DomainHolder = { id: string; ownerId: string | null; blocking: boolean };
 
 /** The project holding this domain (projects.domain is unique across every
@@ -373,9 +391,21 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
   if (taken) {
     return { verdict: { kind: "refused", platform: "taken" }, site: { domain, platform: "unknown", host: null, framework: null, hasBlog: false, ok: false, taken: true, at: Date.now() } };
   }
-  // Unresolvable or private: nothing is fetched. Let through as "unknown"
-  // (a domain that isn't live yet is a normal case), never probed.
+  // Unresolvable or private: nothing is fetched.
   if (!reachable) {
+    // No such name at all: the same refusal as an address with no page on
+    // it, and for the same reason (owner rule 2026-11-10: refuse where it
+    // can be known). Until 2026-11-28 this was let through as "a domain
+    // that isn't live yet"; a free signup then finished setup on a
+    // misspelled address, spent their one free domain claim on it, and the
+    // launch failed with nothing to read. A resolver error or a private
+    // address is still "unknown" and let through.
+    if (await addressMissing(domain)) {
+      return {
+        verdict: { kind: "refused", platform: "no-page" },
+        site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: false, noPage: true, at: Date.now() },
+      };
+    }
     return { verdict: { kind: "unknown" }, site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: true, at: Date.now() } };
   }
   try {
