@@ -701,6 +701,10 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "When you connect a repository, we now check that your own GitHub account can push to it. A repository you can only read is no longer offered, so an organization's other repositories stay out of reach." },
   // 1.6.0 (2026-11-15) took only the Lovable lines out of this list, on the
   // maintainer's say-so. Everything above is still staged for a later release.
+  { kind: "fixed", text: "On paid plans, only articles that were written count against your month. Before, a run that failed and published nothing still used one of your articles, so a bad week could leave you short." },
+  { kind: "improved", text: "When your month's articles are all written, Home now says so and tells you the day the next one starts. Before, the calendar was just empty." },
+  { kind: "fixed", text: "On the free plan, your second article of the month now gets written. Before, the month's keyword research could use up the free allowance, and the second article never started even with topics waiting." },
+  { kind: "fixed", text: "Setup now tells you straight away when there's no website at the address you typed, so a typo can't slip through. Before, it was let through and setup failed later." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
