@@ -259,11 +259,15 @@ export async function runScheduler(
   // The keyword data a run needs, checked BEFORE the slot is claimed. A run
   // started into a spent DataForSEO budget or ceiling dies at research with
   // nothing to read - and used to take the week's slot with it (audit C2/H4).
-  const dfsBlocked = await keywordDataBlocked(project);
+  // With a topic already waiting the run needs only its own SERP; with an
+  // empty queue it needs research first, and that is what the free plan's
+  // keyword budget is for (keywordDataBlocked says why the two differ).
+  const ideasWaiting = await approvedIdeaCount(project.id);
+  const dfsBlocked = await keywordDataBlocked(project, { articleOnly: ideasWaiting > 0 });
   if (dfsBlocked) return { skipped: dfsBlocked, next_article_at: project.next_article_at, profile: profileOutcome };
 
   let research: ResearchOutcome | undefined;
-  if ((await approvedIdeaCount(project.id)) === 0) {
+  if (ideasWaiting === 0) {
     // Research that came back empty is not retried daily: the site has run
     // out of winnable keywords for now, and re-buying the same Labs rows
     // changes nothing until the next regular run (weekly, or every four
@@ -362,7 +366,8 @@ export async function startHostedRunClaimed(
   // and spacing rules in full, so the month gate needs no second copy here.
   const gated = await writerStartGate(project, {}, now);
   if (gated) return { refused: gated };
-  const dfsBlocked = await keywordDataBlocked(project);
+  // A queued topic is already researched: the run buys only its SERP.
+  const dfsBlocked = await keywordDataBlocked(project, { articleOnly: Boolean(input.suggestionId) });
   if (dfsBlocked) return { refused: `Not now: ${dfsBlocked}.` };
   const plan = await projectPlan(project.id);
   const ramp = await rampFor(project.id, plan, now);

@@ -437,10 +437,19 @@ export const DAILY_CEILING_SKIP = "DataForSEO ceiling reached; retrying tomorrow
  * this is self-host). Shared by research and the scheduler, which checks it
  * BEFORE claiming a slot so a run is never started into a spent budget.
  */
-export async function keywordDataBlocked(project: Project): Promise<string | null> {
+export async function keywordDataBlocked(project: Project, opts: { /** The start needs only the article's own SERP: the topic is already researched. */ articleOnly?: boolean } = {}): Promise<string | null> {
   if (!isCloudMode() || project.dataforseo_login) return null;
-  if (await credsForProject(project)) return null;
-  const budget = await platformBudgetGate(project.id);
+  // An article whose topic is already in the queue buys one SERP (~$0.005,
+  // writer/research.ts fetchSerp), and that call is exempt from the FREE
+  // plan's monthly keyword budget. This check has to ask the same question,
+  // or it refuses the start the writer itself would have been allowed:
+  // until 2026-11-28 a free site's first research spent the $0.30, this
+  // said "budget used up" every morning with ideas waiting, and no free
+  // site ever got its second article of the month. The daily ceiling and
+  // every paid plan's budget still apply.
+  const scope = { skipFreeBudget: Boolean(opts.articleOnly) };
+  if (await credsForProject(project, scope)) return null;
+  const budget = await platformBudgetGate(project.id, scope);
   if (budget.allowed) return null; // no platform account at all: a setup state, said elsewhere
   return /daily ceiling/i.test(budget.reason) ? DAILY_CEILING_SKIP : `${BUDGET_SKIP} for this month`;
 }
