@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { isFreePlan, projectPlan, writerGate } from "@/lib/billing";
+import { FREE_ARTICLES_PER_MONTH, isFreePlan, projectPlan, writerGate } from "@/lib/billing";
 import { isCloudMode } from "@/lib/cloud";
 import { platformBudgetGate } from "@/lib/dataforseo-usage";
 import { publishRoute } from "@/lib/job-handlers/draft-status";
@@ -567,6 +567,16 @@ export async function runResearch(project: Project, now = new Date(), opts: RunR
   if (needed === 0) {
     await stamp();
     return { skipped: "the idea backlog is already full" };
+  }
+  // A free site with this month's topics already waiting buys nothing: its
+  // keyword allowance is $0.30 a month and a refill of a queue that is not
+  // empty spent it (three free sites, November 2026), which then left the
+  // month with no way to research when the queue really did run dry. The
+  // backlog target above is how far a run fills ONCE it runs; this is when a
+  // free site runs at all.
+  if (free && !shadow && FREE_ARTICLES_PER_MONTH > 0 && (liveCount ?? 0) >= FREE_ARTICLES_PER_MONTH) {
+    await stamp();
+    return { skipped: "enough topics are waiting for this month's articles" };
   }
 
   const loc = project.location_code;

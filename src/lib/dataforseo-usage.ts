@@ -278,8 +278,10 @@ export async function platformBudgetGate(
   const sub = await getSubscription(ownerId);
   // No live plan: the free tier (writerGate lets its one site research) gets
   // a small fixed monthly budget per owner - a first research filling the
-  // 8-idea free backlog is ~$0.03-0.15, a refill and two article SERPs about
-  // $0.02 - so a free account can never
+  // 8-idea free backlog measured $0.06-0.18 on the current ladder (the old
+  // one: $0.27-0.30), a refill $0.01-0.04, and a free site with this month's
+  // topics waiting does not refill at all (autopilot/research.ts) - so a
+  // free account can never
   // run up the platform's DataForSEO bill. With the free tier closed the
   // writer never gets here for such an owner (writerGate says no first).
   if (!isActive(sub)) {
