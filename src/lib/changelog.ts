@@ -708,6 +708,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "fixed", text: "Opening a sign-in link twice no longer shows \"Sign-in failed\" when you're already signed in. Some browsers load the link twice by themselves, and new accounts got stuck there." },
   { kind: "fixed", text: "If you take back DispatchSEO's Google permission, Home now asks you to connect Google again. Before, setup kept retrying in the background and showed an error you couldn't act on." },
   { kind: "improved", text: "On the free plan, if research finds no topic that clears our bar for your site, we now write the closest match we measured, so you still get your articles for the month. The Queue says when a topic was picked this way." },
+  { kind: "improved", text: "If your site turns automated visitors away (some Cloudflare settings do), we now read your pages from the GitHub repository you connected. Before, a site like that finished setup and never got an article." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
