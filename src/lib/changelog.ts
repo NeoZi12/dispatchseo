@@ -707,6 +707,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "fixed", text: "Setup now tells you straight away when there's no website at the address you typed, so a typo can't slip through. Before, it was let through and setup failed later." },
   { kind: "fixed", text: "Opening a sign-in link twice no longer shows \"Sign-in failed\" when you're already signed in. Some browsers load the link twice by themselves, and new accounts got stuck there." },
   { kind: "fixed", text: "If you take back DispatchSEO's Google permission, Home now asks you to connect Google again. Before, setup kept retrying in the background and showed an error you couldn't act on." },
+  { kind: "improved", text: "On the free plan, if research finds no topic that clears our bar for your site, we now write the closest match we measured, so you still get your articles for the month. The Queue says when a topic was picked this way." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
