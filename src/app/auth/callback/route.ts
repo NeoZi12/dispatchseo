@@ -52,7 +52,32 @@ export async function GET(req: NextRequest) {
   const url = req.nextUrl.clone();
   url.search = "";
 
-  const fail = () => {
+  // `next` may carry its own query string (e.g. /onboarding?new=1): path and
+  // query are applied separately - assigning the whole string to .pathname
+  // would percent-encode the `?` into the path and 404.
+  const toNext = () => {
+    const q = next.indexOf("?");
+    url.pathname = q === -1 ? next : next.slice(0, q);
+    url.search = q === -1 ? "" : next.slice(q);
+    return NextResponse.redirect(url);
+  };
+
+  const fail = async () => {
+    // The same link requested twice (a browser that preloads it, a mail
+    // scanner, a double click): the first request signed this browser in and
+    // spent the code, the second fails. A browser that IS signed in was sent
+    // to "Sign-in failed" anyway, and a new account gave up there after three
+    // tries (2026-11-27). It goes where the first request went. Nothing is
+    // gained by it: the session is the one this browser already holds, and
+    // `next` is a same-origin path. Never for a recovery link - that one must
+    // prove itself to reach the set-a-password form.
+    if (!isRecovery) {
+      const signedIn = await supabaseAuth()
+        .then((s) => s.auth.getUser())
+        .then((r) => Boolean(r.data.user))
+        .catch(() => false);
+      if (signedIn) return toNext();
+    }
     url.pathname = isRecovery ? "/forgot-password" : "/login";
     url.search = isRecovery ? "?error=expired" : "?error=1";
     return NextResponse.redirect(url);
@@ -127,13 +152,7 @@ export async function GET(req: NextRequest) {
         });
       }
     }
-    // `next` may carry its own query string (e.g. /onboarding?new=1). Apply
-    // path and query separately - assigning the whole string to .pathname
-    // would percent-encode the `?` into the path and 404.
-    const q = next.indexOf("?");
-    url.pathname = q === -1 ? next : next.slice(0, q);
-    url.search = q === -1 ? "" : next.slice(q);
-    const res = NextResponse.redirect(url);
+    const res = toNext();
     // Proof that /reset-password was reached through a RECOVERY link, not just
     // by an already-signed-in browser. Supabase's updateUser({password}) will
     // change the password of whatever session is present and asks for no

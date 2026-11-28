@@ -37,6 +37,7 @@ import {
   writeSetupSite,
 } from "@/lib/setup-flow";
 import type { SiteVerdict } from "@/components/setup-stage/scenes";
+import { captureServer } from "@/lib/posthog-server";
 
 /** Step 1: does this site fit? Remembers the answer for after sign-in. */
 export async function checkSite(domain: string): Promise<SiteVerdict> {
@@ -45,8 +46,21 @@ export async function checkSite(domain: string): Promise<SiteVerdict> {
   if (site) await writeSetupSite(site);
   // This browser's id for the free plan's gate (lib/free-gate.ts), set once.
   const jar = await cookies();
-  if (!jar.get(DEVICE_COOKIE)?.value) {
-    jar.set(DEVICE_COOKIE, randomBytes(16).toString("hex"), { ...setupCookieOptions(60 * 60 * 24 * 730) });
+  let device = jar.get(DEVICE_COOKIE)?.value;
+  if (!device) {
+    device = randomBytes(16).toString("hex");
+    jar.set(DEVICE_COOKIE, device, { ...setupCookieOptions(60 * 60 * 24 * 730) });
+  }
+  // What the address step answered, one row per check (app_events). Until
+  // 2026-11-28 nothing recorded it, so "how many people did we turn away,
+  // and for what" had no answer. Best effort: never in the visitor's way.
+  if (site) {
+    await captureServer(device, "site_checked", {
+      domain: site.domain,
+      verdict: verdict.kind,
+      platform: verdict.kind === "refused" ? verdict.platform : site.platform,
+      host: site.host,
+    }).catch(() => {});
   }
   return verdict;
 }
@@ -56,6 +70,8 @@ export async function checkSite(domain: string): Promise<SiteVerdict> {
 export async function overrideSiteCheck(domain: string): Promise<SiteVerdict> {
   if (!isCloudMode()) return { kind: "unknown" };
   const site = await overrideSetupSite(String(domain ?? "").slice(0, 300));
+  const device = (await cookies()).get(DEVICE_COOKIE)?.value;
+  if (site && device) await captureServer(device, "site_check_overridden", { domain: site.domain, platform: site.platform }).catch(() => {});
   return site ? { kind: "ok", framework: null, host: site.host, hasBlog: site.hasBlog } : { kind: "unknown" };
 }
 
