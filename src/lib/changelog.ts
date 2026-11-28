@@ -705,6 +705,8 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "When your month's articles are all written, Home now says so and tells you the day the next one starts. Before, the calendar was just empty." },
   { kind: "fixed", text: "On the free plan, your second article of the month now gets written. Before, the month's keyword research could use up the free allowance, and the second article never started even with topics waiting." },
   { kind: "fixed", text: "Setup now tells you straight away when there's no website at the address you typed, so a typo can't slip through. Before, it was let through and setup failed later." },
+  { kind: "fixed", text: "Opening a sign-in link twice no longer shows \"Sign-in failed\" when you're already signed in. Some browsers load the link twice by themselves, and new accounts got stuck there." },
+  { kind: "fixed", text: "If you take back DispatchSEO's Google permission, Home now asks you to connect Google again. Before, setup kept retrying in the background and showed an error you couldn't act on." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
