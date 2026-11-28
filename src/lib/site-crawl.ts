@@ -96,6 +96,12 @@ export type SiteDigest = {
   truncated: boolean;
   charBudget: number;
   charLength: number;
+  /** "repo" when the site could not be visited and the digest was read from
+   *  its GitHub repository instead (repo-digest.ts). Absent on a crawl. */
+  source?: "repo";
+  /** The start of the repository's README, on a repo-read digest only: a
+   *  framework site's routes say little about what it is for. */
+  readme?: string;
 };
 
 export type CrawlOptions = {
@@ -136,6 +142,11 @@ export type CrawlResult = {
   /** Plain-English observations for the site owner - never silent
    *  truncation. E.g. "your sitemap lists 400 pages, we read the first 150". */
   notes: string[];
+  /** Set only when the homepage itself never answered usefully: the HTTP
+   *  status it gave (403 from a bot wall), or null when nothing answered at
+   *  all. The note above stays the owner's plain sentence; this is what the
+   *  crawl job records, and what lets it read the site from its repo. */
+  unreachable?: { status: number | null };
 };
 
 // --------------------------------------------------------------------------
@@ -663,7 +674,7 @@ function extractInternalLinks(html: string, pageUrl: string, domain: string): st
   return Array.from(out);
 }
 
-function extractPage(url: string, html: string, domain: string): CrawledPage {
+export function extractPage(url: string, html: string, domain: string): CrawledPage {
   const cleaned = cleanForText(html);
   const fullText = collapseWhitespace(decodeEntities(stripTags(cleaned)));
   const { published, modified } = extractDates(html);
@@ -1166,9 +1177,16 @@ export async function crawlSite(domain: string, opts: CrawlOptions = {}): Promis
     let home = await fetchProjectUrl(`https://${cleanDomain}${basePath}/`, cleanDomain, { timeoutMs, userAgent: UA });
     if (!home) home = await fetchProjectUrl(`http://${cleanDomain}${basePath}/`, cleanDomain, { timeoutMs, userAgent: UA });
     if (!home || !home.ok) {
-      return emptyResult("bfs", start, [
-        `We could not reach ${cleanDomain}. The site might be down, might be blocking automated visits, or the address might be mistyped.`,
-      ]);
+      // The status is kept apart from the owner's sentence: "blocked (HTTP
+      // 403)" from a Cloudflare rule that only answers our servers' IPs is
+      // invisible from a laptop, and asgardencare.com (2026-11) needed a
+      // production probe to learn it.
+      return {
+        ...emptyResult("bfs", start, [
+          `We could not reach ${cleanDomain}. The site might be down, might be blocking automated visits, or the address might be mistyped.`,
+        ]),
+        unreachable: { status: home ? home.status : null },
+      };
     }
     let origin: string;
     try {

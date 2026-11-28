@@ -4,6 +4,8 @@ import { fetchProjectUrl } from "@/lib/url-guard";
 import { htmlToText } from "@/lib/writer/fetch";
 import { generate, parseJson } from "@/lib/writer/models";
 import type { SiteDigest } from "@/lib/site-crawl";
+import { repoHomeText } from "@/lib/repo-digest";
+import { repoSiteSource } from "@/lib/repo-site-read";
 import type { Project } from "@/lib/projects";
 
 // The site profile, written by a model instead of an agent.
@@ -47,13 +49,28 @@ const HOMEPAGE_TEXT_CAP = 6_000;
 async function homepageText(project: Project): Promise<string> {
   const origin = `${project.hosted_origin ?? `https://${project.domain}`}${sitePath(project)}`;
   const res = await fetchProjectUrl(origin, project.domain, { timeoutMs: 10_000, userAgent: "DispatchSEO-Profile/1.0 (+https://dispatchseo.com)" });
-  if (!res || !res.ok || !/html/i.test(res.headers.get("content-type") ?? "")) return "";
+  if (!res || !res.ok || !/html/i.test(res.headers.get("content-type") ?? "")) return repoHomepageText(project);
   try {
     const html = (await res.text()).slice(0, 300_000);
     const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() ?? "";
     const desc = html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i)?.[1] ?? "";
     return [title && `Title: ${title}`, desc && `Meta description: ${desc}`, htmlToText(html)].filter(Boolean).join("\n").slice(0, HOMEPAGE_TEXT_CAP);
   } catch {
+    return "";
+  }
+}
+
+/** The homepage's words from the connected repository, when the live
+ *  homepage turns us away (the same wall the crawl met; repo-digest.ts): its
+ *  index.html, the home route's own copy, the README. Without it a site read
+ *  from its repo would be described from page titles alone. Empty when no
+ *  repo can stand in; never throws - the profile can still be written. */
+async function repoHomepageText(project: Project): Promise<string> {
+  try {
+    const repo = await repoSiteSource(project);
+    return repo ? await repoHomeText(repo.src, repo.opts, HOMEPAGE_TEXT_CAP) : "";
+  } catch (e) {
+    console.warn(`[profile] repository homepage for ${project.slug} not read: ${e instanceof Error ? e.message : String(e)}`);
     return "";
   }
 }
@@ -114,6 +131,9 @@ export async function generateSiteProfile(project: Project): Promise<ProfileOutc
     most_linked_pages: (digest.mostLinkedPages ?? []).slice(0, 12).map((p) => ({ url: p.url, title: p.title })),
     sample_titles: (digest.sampleTitles ?? []).slice(0, 30),
     total_pages: digest.totalPages,
+    // A digest read from the repo (the site turned our reader away): the
+    // README often says plainly what a framework site's routes do not.
+    ...(digest.source === "repo" ? { read_from: "the site's GitHub repository", readme: digest.readme ?? "" } : {}),
   };
 
   const { text, costUsd } = await generate({

@@ -1,6 +1,8 @@
 import { sitePath } from "@/lib/site-root";
 import { db } from "@/lib/db";
-import { crawlSite } from "@/lib/site-crawl";
+import { crawlSite, type CrawledPage, type SiteDigest } from "@/lib/site-crawl";
+import { buildRepoDigest } from "@/lib/repo-digest";
+import { repoSiteSource } from "@/lib/repo-site-read";
 import { getProjectById, writerMode } from "@/lib/projects";
 import { loadSiteProfile } from "@/lib/site-profile";
 import { generateSiteProfile } from "@/lib/autopilot/profile";
@@ -31,17 +33,43 @@ export async function runCrawlJob(job: Job): Promise<void> {
     typeof job.payload.isWordPress === "boolean" ? (job.payload.isWordPress as boolean) : undefined;
   const maxPages = typeof job.payload.maxPages === "number" ? (job.payload.maxPages as number) : 150;
 
-  const result = await crawlSite(project.domain, { isWordPress, maxPages, basePath: sitePath(project) });
+  const crawled = await crawlSite(project.domain, { isWordPress, maxPages, basePath: sitePath(project) });
+  let result: { pages: (CrawledPage & { exact?: boolean })[]; digest: SiteDigest; notes: string[]; source: string } | null =
+    crawled.ok && crawled.pages.length > 0 ? { pages: crawled.pages, digest: crawled.digest, notes: crawled.notes, source: crawled.stats.source } : null;
+
+  // The homepage never let us in. A site whose repository is connected has
+  // already handed us its pages - the product publishes into that repo - so
+  // they are read there instead of not at all (repo-digest.ts: a Cloudflare
+  // rule that answers only our servers with 403 left asgardencare.com with
+  // no digest, no profile and no article, 2026-11). Never by dressing up as a
+  // browser to get past the wall.
+  let why = "";
+  if (!result && crawled.unreachable) {
+    why = crawled.unreachable.status ? `blocked (HTTP ${crawled.unreachable.status})` : "no answer";
+    console.warn(`[crawl] ${project.slug}: homepage ${why}; trying the connected repository`);
+    const repo = await repoSiteSource(project, maxPages);
+    const fromRepo = repo ? await buildRepoDigest(repo.src, repo.opts) : null;
+    if (fromRepo) {
+      result = { pages: fromRepo.pages, digest: fromRepo.digest, notes: fromRepo.notes, source: "repo" };
+    } else {
+      console.warn(`[crawl] ${project.slug}: ${repo ? "the repository holds no pages we could read" : "no readable repository to fall back on"}`);
+    }
+  }
 
   // A crawl that read nothing is a failure worth retrying (the site may be
   // briefly down), not a digest worth storing. Storing an empty one would let
   // an article be written against "we know nothing about this site" while the
-  // dashboard showed a green tick.
-  if (!result.ok || result.pages.length === 0) {
-    throw new Error(result.notes[0] ?? "we could not read any pages on this site");
+  // dashboard showed a green tick. The owner's sentence stays as it was; the
+  // homepage's status rides behind it for whoever reads the job row next.
+  if (!result) {
+    const sentence = crawled.notes[0] ?? "we could not read any pages on this site";
+    throw new Error(why ? `${sentence} (homepage: ${why})` : sentence);
   }
 
   const linkCandidates = result.pages
+    // A repo page whose address is a guess (a markdown file's likely URL)
+    // must never become a link: an article would ship a 404.
+    .filter((p) => p.exact !== false)
     // A page with no title cannot supply anchor text, so it can never become a
     // link - carrying it would only inflate the row.
     .filter((p) => p.title && p.title.trim().length > 2)
@@ -63,7 +91,9 @@ export async function runCrawlJob(job: Job): Promise<void> {
         link_candidates: linkCandidates,
         notes: result.notes,
         page_count: result.pages.length,
-        source: result.stats.source,
+        // wp-rest | sitemap | bfs, or "repo" when the pages were read from
+        // the connected repository (the digest JSON says so too).
+        source: result.source,
         crawled_at: new Date().toISOString(),
       },
       { onConflict: "project_id" },

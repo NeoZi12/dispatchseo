@@ -11,6 +11,7 @@ import { startWriterRun, suggestionIdsInFlight } from "@/lib/writer/runs";
 import { rewriteLiveCached } from "@/lib/hosted-rewrite";
 import { hostedPath } from "@/lib/hosted-blog";
 import { publishTarget, writerMode, type Project } from "@/lib/projects";
+import { repoCanStandInForSite } from "@/lib/repo-site-read";
 import { cadence, DAY_MS, researchEveryMs, utcDay } from "./math";
 import { generateSiteProfile } from "./profile";
 import { keywordDataBlocked, runResearch, type ResearchOutcome } from "./research";
@@ -102,7 +103,14 @@ async function claimSlot(project: Project, now: Date, next: Date): Promise<boole
  *  a crawl already gave up on this site in the last week: a bot wall or a
  *  login does not lift overnight, and re-reading 150 pages a day into it
  *  only repeats the failure. The Home card asks the owner to describe the
- *  site instead (report.ts siteUnreadable), and the weekly retry stays. */
+ *  site instead (report.ts siteUnreadable), and the weekly retry stays.
+ *
+ *  The hold is for a site with no connected repository. One WITH a repo
+ *  that is the site's is re-queued like a first crawl (at most once a day,
+ *  the key is dated): the crawl job reads its pages from the repo when the
+ *  site turns us away (job-handlers/crawl.ts), so a site stuck behind a
+ *  wall before that fallback existed heals on the next daily pass, with
+ *  nobody touching the database. */
 async function queueCrawl(project: Project, now: Date): Promise<boolean | "walled"> {
   if (!project.domain) return false;
   const { data: last } = await db()
@@ -114,7 +122,8 @@ async function queueCrawl(project: Project, now: Date): Promise<boolean | "walle
     .limit(1)
     .maybeSingle();
   const gaveUp = last as { finished_at: string | null; error: string | null } | null;
-  if (gaveUp?.finished_at && gaveUp.error && now.getTime() - Date.parse(gaveUp.finished_at) < 7 * 86_400_000) return "walled";
+  const repoStandsIn = repoCanStandInForSite(project);
+  if (!repoStandsIn && gaveUp?.finished_at && gaveUp.error && now.getTime() - Date.parse(gaveUp.finished_at) < 7 * 86_400_000) return "walled";
   const job = await enqueue({
     projectId: project.id,
     kind: "crawl",
