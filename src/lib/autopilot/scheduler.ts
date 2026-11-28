@@ -20,6 +20,7 @@ import { rampFor } from "./ramp";
 import { pauseWriter } from "./pause";
 import { countAwaitingReview, MAX_WAITING_FOR_REVIEW, reviewsArticles } from "@/lib/article-review";
 import { afterQuiet, QUIET_DAY_SKIP, quietUntil } from "@/lib/quiet-days";
+import { rescueNearMiss, type RescueOutcome } from "./rescue";
 
 export { weekUsage, type WeekUsage } from "./usage";
 
@@ -42,8 +43,8 @@ export { weekUsage, type WeekUsage } from "./usage";
 const CLIENT_KIND = "dispatchseo-writer";
 
 export type SchedulerOutcome =
-  | { skipped: string; next_article_at?: string | null; research?: ResearchOutcome; profile?: unknown }
-  | { started: string; keyword: string | null; next_article_at: string; research?: ResearchOutcome; profile?: unknown };
+  | { skipped: string; next_article_at?: string | null; research?: ResearchOutcome; profile?: unknown; rescue?: RescueOutcome }
+  | { started: string; keyword: string | null; next_article_at: string; research?: ResearchOutcome; profile?: unknown; rescue?: RescueOutcome };
 
 /** Approved guide ideas no run is working on. Counted as "approved ids not
  *  in the busy set" - the busy set can hold ideas already moved to
@@ -263,23 +264,47 @@ export async function runScheduler(
   // empty queue it needs research first, and that is what the free plan's
   // keyword budget is for (keywordDataBlocked says why the two differ).
   const ideasWaiting = await approvedIdeaCount(project.id);
-  const dfsBlocked = await keywordDataBlocked(project, { articleOnly: ideasWaiting > 0 });
-  if (dfsBlocked) return { skipped: dfsBlocked, next_article_at: project.next_article_at, profile: profileOutcome };
+  let dfsBlocked = await keywordDataBlocked(project, { articleOnly: ideasWaiting > 0 });
+
+  // The near-miss rescue (rescue.ts): a free site with no approved topic
+  // gets research's closest measured refusal instead of a month with no
+  // article. Only where the site would otherwise get nothing - research
+  // cannot run now (budget, ran recently, a retry pass) or just ran and
+  // queued nothing - and it buys no keyword data. A rescued topic is then
+  // an ordinary queued topic, so the start needs only its own SERP and the
+  // keyword-data check is asked again as articleOnly. Nothing qualifying
+  // leaves today's skip exactly as it was.
+  let rescue: RescueOutcome | null = null;
+  const rescueNow = async (): Promise<RescueOutcome> => {
+    const r = await rescueNearMiss(project, now);
+    if ("rescued" in r) dfsBlocked = await keywordDataBlocked(project, { articleOnly: true });
+    return r;
+  };
+  const withRescue = (r: RescueOutcome | null) => (r ? { rescue: r } : {});
+
+  if (dfsBlocked && ideasWaiting === 0) rescue = await rescueNow();
+  if (dfsBlocked) return { skipped: dfsBlocked, next_article_at: project.next_article_at, profile: profileOutcome, ...withRescue(rescue) };
 
   let research: ResearchOutcome | undefined;
-  if (ideasWaiting === 0) {
+  // A rescue that already ran above succeeded (a failed one returned).
+  if (ideasWaiting === 0 && !rescue) {
     // Research that came back empty is not retried daily: the site has run
     // out of winnable keywords for now, and re-buying the same Labs rows
     // changes nothing until the next regular run (weekly, or every four
     // weeks on a niche that keeps coming back empty - math.ts researchEveryMs).
     const recent = project.last_research_at && now.getTime() - Date.parse(project.last_research_at) < researchEveryMs(await readResearchState(project.id));
     if (opts.researchedThisRun || recent || opts.retryPass) {
-      return { skipped: "no ideas", next_article_at: null, profile: profileOutcome };
+      rescue = await rescueNow();
+      if (!("rescued" in rescue)) return { skipped: "no ideas", next_article_at: null, profile: profileOutcome, rescue };
+    } else {
+      research = await runResearch(project, now);
+      if ((await approvedIdeaCount(project.id)) === 0) {
+        rescue = await rescueNow();
+        if (!("rescued" in rescue)) return { skipped: "skipped" in research ? `no ideas (${research.skipped})` : "no ideas", research, profile: profileOutcome, rescue };
+      }
     }
-    research = await runResearch(project, now);
-    if ((await approvedIdeaCount(project.id)) === 0) {
-      return { skipped: "skipped" in research ? `no ideas (${research.skipped})` : "no ideas", research, profile: profileOutcome };
-    }
+    // The rescued topic's own SERP may still be refused (the daily ceiling).
+    if (dfsBlocked) return { skipped: dfsBlocked, next_article_at: project.next_article_at, research, profile: profileOutcome, ...withRescue(rescue) };
   }
 
   const previous = project.next_article_at;
@@ -297,13 +322,14 @@ export async function runScheduler(
         : "another run already claimed today's article",
       research,
       profile: profileOutcome,
+      ...withRescue(rescue),
     };
   }
   const started = await startWriterRun({ projectId: project.id, gated: true });
   if (!started.run) {
     // Give the slot back: nothing started, so the next run may try again.
     await setNextArticleAt(project.id, previous ? new Date(previous) : null);
-    return { skipped: `writer refused: ${started.refused}`, research, profile: profileOutcome };
+    return { skipped: `writer refused: ${started.refused}`, research, profile: profileOutcome, ...withRescue(rescue) };
   }
   return {
     started: started.run.id,
@@ -311,6 +337,7 @@ export async function runScheduler(
     next_article_at: nextAfter.toISOString(),
     research,
     profile: profileOutcome,
+    ...withRescue(rescue),
   };
 }
 

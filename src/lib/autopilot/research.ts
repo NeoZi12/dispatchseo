@@ -329,6 +329,10 @@ export type ResearchAdded = { id: string; keyword: string; volume: number; kd: n
  *  counts queued ideas by it, so the two stay one string. */
 export const WIDER_SEARCH_TAG = "(found via a wider search)";
 export const MODEL_FIRST_TAG = "(proposed from the site, measured by keyword data)";
+/** How a refusal by research's judge starts its rationale (the rest is
+ *  rejectionReason). The near-miss rescue reads it (math.ts fitOnlyRefusal
+ *  spells the same words in its pattern). */
+export const JUDGE_REFUSAL_PREFIX = "autopilot research rejected:";
 
 /** Research re-runs after this long (math.ts, beside researchEveryMs). */
 export { RESEARCH_EVERY_MS };
@@ -1096,7 +1100,7 @@ export async function runResearch(project: Project, now = new Date(), opts: RunR
           primary_keyword: c.keyword,
           keyword_volume: c.volume,
           keyword_difficulty: c.kd,
-          rationale: `autopilot research rejected: ${rejectionReason(c)}${c.wider ? ` ${WIDER_SEARCH_TAG}` : ""}`,
+          rationale: `${JUDGE_REFUSAL_PREFIX} ${rejectionReason(c)}${c.wider ? ` ${WIDER_SEARCH_TAG}` : ""}`,
           source: "autopilot",
           spec: { intent: c.intent },
           decided_at: now.toISOString(),
@@ -1746,10 +1750,14 @@ async function seedsFor(project: Project, profile: SiteProfile, dead: Set<string
 }
 
 /** Everything the site already has or queued, as normalized keywords (for
- *  the exact check) and raw titles/keywords (for the near-duplicate check). */
-async function existingTopics(projectId: string): Promise<{ keywords: Set<string>; texts: string[] }> {
-  const [sugg, pages, drafts, digest] = await Promise.all([
-    db().from("suggestions").select("title, primary_keyword").eq("project_id", projectId).eq("type", "guide").order("created_at", { ascending: false }).limit(2000),
+ *  the exact check) and raw titles/keywords (for the near-duplicate check).
+ *  `withoutJudgeRefusals`: leave out research's own refusals. The near-miss
+ *  rescue (rescue.ts) picks FROM them, and with them in, every one is a
+ *  duplicate of itself and of its refused siblings. Research keeps them in:
+ *  that is how a refused keyword is never bought and judged twice. */
+export async function existingTopics(projectId: string, opts: { withoutJudgeRefusals?: boolean } = {}): Promise<{ keywords: Set<string>; texts: string[] }> {
+  const [suggAll, pages, drafts, digest] = await Promise.all([
+    db().from("suggestions").select("title, primary_keyword, status, rationale").eq("project_id", projectId).eq("type", "guide").order("created_at", { ascending: false }).limit(2000),
     db().from("pages").select("title, primary_keyword").eq("project_id", projectId).limit(2000),
     db().from("article_drafts").select("title, primary_keyword").eq("project_id", projectId).neq("status", "discarded").limit(2000),
     // The site's OWN pages from the crawl, not only what the engine logged:
@@ -1757,6 +1765,13 @@ async function existingTopics(projectId: string): Promise<{ keywords: Set<string
     // (spam-safety research, 2026-11-08).
     db().from("site_digests").select("link_candidates").eq("project_id", projectId).maybeSingle(),
   ]);
+  const sugg = opts.withoutJudgeRefusals
+    ? {
+        data: ((suggAll.data ?? []) as { status: string | null; rationale: string | null }[]).filter(
+          (r) => !(r.status === "rejected" && (r.rationale ?? "").startsWith(JUDGE_REFUSAL_PREFIX)),
+        ),
+      }
+    : suggAll;
   const keywords = new Set<string>();
   const texts: string[] = [];
   for (const res of [sugg, pages, drafts]) {

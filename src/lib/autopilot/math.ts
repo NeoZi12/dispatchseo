@@ -804,6 +804,100 @@ export function backlogShort(liveIdeaCount: number, articlesPerWeek: number): bo
   return liveIdeaCount < Math.max(4, BACKLOG_REFILL_WEEKS * Math.max(0, Math.floor(articlesPerWeek)));
 }
 
+// --- Near-miss rescue -----------------------------------------------------------
+//
+// Every free site gets its two articles a month (owner, 2026-11-28). On a
+// thin niche the judge can refuse everything research measured: easyrender.app
+// had about 75 keywords measured and refused, 32 on fit alone ("styles for
+// interior design", 12,100 searches, KD 15, fit 0.65), and with an empty queue
+// the scheduler said "no ideas" all month. A free site's $0.30 keyword budget
+// cannot keep buying research until something passes, so the rescue spends
+// nothing: it approves the closest refusal research already measured and
+// stored. Only a refusal whose ONE reason was fit, and only just under the
+// bar - every other reason (buy-now or brand intent, a competitor pitch, not
+// evergreen) is a different kind of no that a rescue must not overrule.
+
+/** The rescue's fit bar: 0.05 under FIT_MIN. Lower and the article is the
+ *  off-audience page the bar exists to stop (0.69 "expat families" for a
+ *  tutoring site was the reason it rose to 0.7). */
+export const RESCUE_FIT_MIN = 0.65;
+/** The widest volume floor research itself queues at (WIDEN2_MIN_VOLUME):
+ *  a measured demand, never a guess. */
+export const RESCUE_MIN_VOLUME = 10;
+
+/** The refusal research stores when fit was the only reason (research.ts
+ *  rejectionReason), with the wider-search tag it may carry. Anchored on
+ *  both ends on purpose: any second reason, an owner's topic refused as
+ *  off-topic ("suggested by the owner, ..."), a rescued or parked row (their
+ *  rationale no longer starts this way) all fail to match. */
+const FIT_ONLY_REFUSAL = /^autopilot research rejected: fit (\d+(?:\.\d+)?) \(needs \d+(?:\.\d+)?\)(?: \(found via a wider search\))?$/;
+
+/** The fit score of a refusal whose only reason was fit, else null. */
+export function fitOnlyRefusal(rationale: string | null | undefined): number | null {
+  const m = (rationale ?? "").trim().match(FIT_ONLY_REFUSAL);
+  if (!m) return null;
+  const fit = Number(m[1]);
+  return Number.isFinite(fit) ? fit : null;
+}
+
+export type RefusedIdea = { id: string; keyword: string | null; volume: number | null; kd: number | string | null; rationale: string | null; intent: string | null };
+export type NearMiss = { id: string; keyword: string; volume: number; kd: number; fit: number };
+
+/**
+ * The refusals a rescue may approve, best first (fit, then volume): refused
+ * for fit alone at RESCUE_FIT_MIN or more, a measured volume of at least
+ * RESCUE_MIN_VOLUME and a numeric KD (never queue an idea without both), and
+ * still clear of everything filterCandidates checks - blocked topics, the
+ * site's pages and live ideas, near-duplicates, the page-type guards. The
+ * difficulty ceiling is not asked again: every judged row already passed it.
+ * `ctx.takenKeywords` / `existingTexts` must leave out the judge's own
+ * refusals, or every row is a duplicate of itself.
+ */
+export function nearMissRanking(rows: RefusedIdea[], ctx: Omit<FilterContext, "kdCeiling" | "minVolume">): NearMiss[] {
+  const out: NearMiss[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const fit = fitOnlyRefusal(r.rationale);
+    if (fit === null || fit < RESCUE_FIT_MIN) continue;
+    if (r.intent && !(ACCEPTED_INTENTS as readonly string[]).includes(r.intent)) continue;
+    const keyword = normalizeKeyword(r.keyword ?? "");
+    const volume = Number(r.volume);
+    const kd = r.kd === null || r.kd === "" ? NaN : Number(r.kd);
+    if (!keyword || seen.has(keyword) || !Number.isFinite(volume) || !Number.isFinite(kd)) continue;
+    // One row at a time, each with its own copy of the page-type room: the
+    // rescue takes one idea, so a listicle further down must not lose room
+    // to one ranked above it.
+    const room = ctx.pageTypeRoom ? { ...ctx.pageTypeRoom } : undefined;
+    const kept = filterCandidates([{ keyword, volume, kd, detectedLanguage: null, isAnotherLanguage: null }], {
+      ...ctx,
+      kdCeiling: Number.MAX_SAFE_INTEGER,
+      minVolume: RESCUE_MIN_VOLUME,
+      pageTypeRoom: room,
+    }).kept;
+    if (!kept.length) continue;
+    seen.add(keyword);
+    out.push({ id: r.id, keyword, volume, kd, fit });
+  }
+  return out.sort((a, b) => b.fit - a.fit || b.volume - a.volume);
+}
+
+/**
+ * The one idea this call may rescue, or null: none while approved topics
+ * are waiting (the queue is not empty, nothing is lost), none once the
+ * month's rescues reach `perMonth` (a free site's articles a month - a
+ * rescue stands in for an article, never adds to them), else the best of
+ * nearMissRanking. One per call: the next empty morning asks again.
+ */
+export function pickNearMiss(
+  rows: RefusedIdea[],
+  ctx: Omit<FilterContext, "kdCeiling" | "minVolume">,
+  limits: { ideasWaiting: number; rescuedThisMonth: number; perMonth: number },
+): NearMiss | null {
+  if (limits.ideasWaiting > 0) return null;
+  if (limits.rescuedThisMonth >= limits.perMonth) return null;
+  return nearMissRanking(rows, ctx)[0] ?? null;
+}
+
 // --- Owner input --------------------------------------------------------------
 
 export const BLOCKED_TOPICS_MAX = 50;
