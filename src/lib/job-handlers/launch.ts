@@ -142,7 +142,16 @@ export async function runLaunchJob(job: Job): Promise<void> {
   try {
     await launchGoogle(project);
   } catch (e) {
-    errors.push(`google: ${message(e)}`);
+    // The owner took back the Google permission (or it expired): no retry
+    // can succeed with this token. Forget it, so Home's "Connect Google"
+    // step comes back and says what to do, instead of five failed attempts
+    // and a launch error nobody can act on (2026-11-27).
+    if (/invalid_grant/i.test(message(e))) {
+      const { error } = await db().from("projects").update({ gsc_oauth_refresh_token: null }).eq("id", project.id).eq("gsc_oauth_refresh_token", project.gsc_oauth_refresh_token ?? "");
+      if (error) errors.push(`google: ${message(e)}`);
+    } else {
+      errors.push(`google: ${message(e)}`);
+    }
   }
   if (errors.length) throw new Error(errors.join("; "));
 }

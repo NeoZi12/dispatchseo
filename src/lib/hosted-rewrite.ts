@@ -991,6 +991,14 @@ const PLAN_WORDS: Record<Exclude<RewritePlan["kind"], "manual">, { title: string
  *  checks have not passed yet is left open without a throw; the hosted-live
  *  watch (job-handlers/hosted-live.ts) calls this again every pass. */
 export async function mergeRewritePr(project: Project, prUrl: string): Promise<void> {
+  // Already merged (this function's own stamp, or the live check's): nothing
+  // to do, and nothing to ask GitHub. Without this a launch retry, and then
+  // the hosted-live watch every few minutes for a day, called the merge
+  // again; a site whose GitHub access had gone since (or a token that could
+  // not be minted for a moment) then had its correct "merged" state
+  // overwritten with "merge-failed: no GitHub access" (2026-11-27).
+  const done = project.hosted_rewrite_state ?? "";
+  if (done.startsWith("merged") || done.startsWith("live:")) return;
   try {
     await mergeRewritePrNow(project, prUrl);
   } catch (e) {
