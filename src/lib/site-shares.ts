@@ -18,7 +18,7 @@ import {
 import { getProjectById, type Project } from "./projects";
 import { earlyResearchAllowed, monthStartUtc } from "./autopilot/math";
 import { rampInputs, rampSinceDay, rampVerdict, rampWeighting, type RampPlan } from "./autopilot/ramp";
-import { monthUsage, usageFor, weekUsageSince } from "./autopilot/usage";
+import { monthCount, monthUsage, usageFor, weekUsageSince } from "./autopilot/usage";
 import { readResearchState } from "./keyword-research-cache";
 import { autoShares, customShareLimit, RAMP_PROBE_QUOTA, safeMaxFor, safeMaxForSite, sharesForPool, type AutoShareSite, type ShareMode } from "./site-shares-core";
 
@@ -171,7 +171,7 @@ export async function rebalanceOwnerShares(
             if (idleSite(r)) {
               const usedIdle = await weekUsageSince(r.id, since);
               if (usedIdle.readError) throw new Error(`could not count ${r.slug}'s month: ${usedIdle.readError}`);
-              return { id: r.id, share_mode: "custom", monthly_share: Math.min(r.monthly_share ?? 0, usedIdle.count), safeMax: Infinity, dry: false, order };
+              return { id: r.id, share_mode: "custom", monthly_share: Math.min(r.monthly_share ?? 0, usedIdle.articles), safeMax: Infinity, dry: false, order };
             }
             return { id: r.id, share_mode: "custom", monthly_share: r.monthly_share, safeMax: Infinity, dry: false, order };
           }
@@ -185,7 +185,7 @@ export async function rebalanceOwnerShares(
             pinned.add(r.id);
             return r.monthly_share != null
               ? { id: r.id, share_mode: "custom", monthly_share: r.monthly_share, safeMax: Infinity, dry: false, order }
-              : { id: r.id, share_mode: "auto", monthly_share: null, safeMax: 4, dry, used: used.count, order };
+              : { id: r.id, share_mode: "auto", monthly_share: null, safeMax: 4, dry, used: used.articles, order };
           }
           // The ramp WEIGHTS the split (older, better-indexed sites first);
           // it no longer limits a paid site at run time (ramp.ts), and
@@ -197,7 +197,7 @@ export async function rebalanceOwnerShares(
           // Nowhere to publish (the scheduler's own "setup incomplete" skip)
           // counts too (canPublishNow).
           const safeMax = safeMaxForSite({ paused: Boolean(r.writer_paused_at), setupDone: Boolean(r.setup_connected_at), canPublish }, ramp);
-          return { id: r.id, share_mode: r.share_mode, monthly_share: r.monthly_share, safeMax, dry, used: used.count, order };
+          return { id: r.id, share_mode: r.share_mode, monthly_share: r.monthly_share, safeMax, dry, used: used.articles, order };
         }),
       );
       // Oldest first by when the SITE launched, else when it joined: the site
@@ -392,19 +392,20 @@ export async function siteShareReport(projectId: string, now = new Date()): Prom
     mode: modeOf(project),
     safeMax: Number.isFinite(ramp.safeMax) ? ramp.safeMax : null,
     reason: ramp.reason,
-    usedThisMonth: siteUsage.count,
+    usedThisMonth: monthCount(siteUsage, pool != null),
     ownerUsedThisMonth: ownerMonth && !("readError" in ownerMonth) ? ownerMonth.ownerCount : null,
     held,
     sites: rows.map((r, i) => {
       const covered = coveredIds.has(r.id);
+      const share = pool == null || outsidePool(r) ? null : covered ? (resolved.get(r.id) ?? 0) : 0;
       return {
         slug: r.slug,
         domain: r.domain ?? "",
-        share: pool == null || outsidePool(r) ? null : covered ? (resolved.get(r.id) ?? 0) : 0,
+        share,
         custom: modeOf(r) === "custom" && typeof r.monthly_share === "number" ? r.monthly_share : null,
         mode: modeOf(r),
         covered,
-        usedThisMonth: siteCounts[i].count,
+        usedThisMonth: monthCount(siteCounts[i], share != null),
       };
     }),
   };
@@ -433,12 +434,14 @@ export async function measureSiteMonthCarry(
       // A site outside the pool (the operator's override, or not written by
       // the hosted writer) is not counted in it while it lives, so it adds
       // nothing to the pool when it goes.
-      outsidePool(project) ? Promise.resolve({ count: 0, readError: undefined as string | undefined }) : usageFor([project.id], start.toISOString()),
+      outsidePool(project) ? Promise.resolve({ articles: 0, readError: undefined as string | undefined }) : usageFor([project.id], start.toISOString()),
       db().from("dataforseo_usage").select("cost_microusd").eq("project_id", project.id).gte("day", start.toISOString().slice(0, 10)),
     ]);
     if (usage.readError) console.warn(`[site-shares] carry: ${project.id}'s month could not be counted (${usage.readError}); its articles are not carried`);
     if (dfs.error) console.warn(`[site-shares] carry: ${project.id}'s DataForSEO month could not be read (${dfs.error.message}); its spend is not carried`);
-    const articleStarts = usage.readError ? 0 : usage.count;
+    // Articles, not starts: a failed run does not use a paid month while the
+    // site lives (usage.ts monthCount), so it is not carried when it goes.
+    const articleStarts = usage.readError ? 0 : usage.articles;
     const dfsMicrousd = dfs.error ? 0 : ((dfs.data ?? []) as Array<{ cost_microusd: number | null }>).reduce((a, r) => a + Number(r.cost_microusd ?? 0), 0);
     if (articleStarts <= 0 && dfsMicrousd <= 0) return null;
     return { ownerId: project.owner_user_id, month: start.toISOString().slice(0, 10), articleStarts, dfsMicrousd: Math.round(dfsMicrousd) };

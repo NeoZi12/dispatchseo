@@ -12,7 +12,7 @@ import { backendBaseUrl } from "@/lib/pipeline-pack";
 import { deltaPct, monthStartUtc } from "./math";
 import { blockedTopicsOf } from "./prefs";
 import { weekUsage } from "./scheduler";
-import { monthUsage, weekUsageSince } from "./usage";
+import { monthCount, monthUsage, weekUsageSince } from "./usage";
 import { staleSitemap } from "@/lib/gsc-sitemaps";
 import { ownerFactsOf } from "@/lib/content-prefs";
 import { sortIdeas, type RankableIdea } from "./idea-order";
@@ -269,7 +269,10 @@ function monthStartIso(now: Date): string {
  *  shows the site's count as zero and the owner's as unknown, never throws. */
 async function monthSummary(project: Project, now: Date): Promise<AutopilotReport["thisMonth"]> {
   const [plan, site] = await Promise.all([projectPlan(project.id), weekUsageSince(project.id, monthStartUtc(now).toISOString())]);
-  const base = { used: site.count, published: site.published, inFlight: site.inFlight, share: plan.articlesPerMonth, pool: plan.poolPerMonth };
+  // The month gate's own count: on a pooled plan failed runs do not use the
+  // month (usage.ts monthCount); without a pool, the count as it always was.
+  const used = monthCount(site, plan.poolPerMonth != null);
+  const base = { used, published: site.published, inFlight: site.inFlight, share: plan.articlesPerMonth, pool: plan.poolPerMonth };
   if (plan.poolPerMonth == null || !project.owner_user_id) return { ...base, ownerUsed: null, covered: null };
   const [owner, gate] = await Promise.all([monthUsage(project.id, project.owner_user_id, now), planGate(project.id)]);
   return { ...base, ownerUsed: "readError" in owner ? null : owner.ownerCount, covered: gate.allowed };

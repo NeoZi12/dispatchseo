@@ -25,6 +25,10 @@ export type WeekUsage = {
   readError?: string;
   /** Articles counted against this ISO week's quota. */
   count: number;
+  /** Articles written or being written: `count` without the failed runs.
+   *  What a paid MONTH is measured in (monthCount below) - a run that
+   *  produced no article is not one of the articles a plan buys. */
+  articles: number;
   published: number;
   inFlight: number;
   /** Runs this week that failed after pick: they spent real money, so they
@@ -34,7 +38,7 @@ export type WeekUsage = {
   lastStartedAt: string | null;
 };
 
-const ZERO: WeekUsage = { count: 0, published: 0, inFlight: 0, failed: 0, lastStartedAt: null };
+const ZERO: WeekUsage = { count: 0, articles: 0, published: 0, inFlight: 0, failed: 0, lastStartedAt: null };
 
 /**
  * The projects whose articles share one quota. On cloud that is every project
@@ -155,6 +159,7 @@ export async function usageFor(ids: string[], since: string): Promise<WeekUsage>
         .at(-1) ?? null;
     return {
       count: drafts.length + running + failed,
+      articles: drafts.length + running,
       published,
       inFlight: drafts.length - published + running,
       failed,
@@ -191,7 +196,29 @@ export type MonthUsage = {
   ownerCount: number;
 };
 
-/** The month's counts the month gate compares. Null owner = no pool. */
+/**
+ * What a usage read counts as in a paid MONTH: the articles written or being
+ * written. A run that failed is not one of them, whatever it failed on
+ * (owner, 2026-11-28: "If an article has gone up, that counts. If it failed
+ * and didn't, that doesn't count" - November's pool of 30 was spent by the
+ * 14th, 11 of it on runs that published nothing, and every site of that
+ * owner stopped until the 1st). `pooled` false = no pool (the free tier's
+ * own ledger, self-host, the operator's override): the count as it always
+ * was. Every surface that shows or compares a month goes through here, so
+ * the gate and the dashboard never disagree.
+ *
+ * What still holds a failing pipeline back: the WEEK counts failed starts
+ * as before (cadence: at most one start a day, and the week's quota), each
+ * run has its cost cap, and the site and the deploy have daily spend
+ * ceilings (spendCeilingReason). Two failures in a row raise the site's
+ * health alarm (health.ts).
+ */
+export function monthCount(u: Pick<WeekUsage, "count" | "articles">, pooled: boolean): number {
+  return pooled ? u.articles : u.count;
+}
+
+/** The month's counts the month gate compares (monthCount: articles, not
+ *  failed runs). Only asked for a plan with a pool. Null owner = no pool. */
 export async function monthUsage(projectId: string, ownerId: string, now: Date): Promise<MonthUsage | { readError: string }> {
   const start = monthStartUtc(now);
   const since = start.toISOString();
@@ -203,7 +230,8 @@ export async function monthUsage(projectId: string, ownerId: string, now: Date):
   const [site, owner, carry] = await Promise.all([weekUsageSince(projectId, since), usageFor(ids, since), ownerMonthCarry(ownerId, start)]);
   const readError = site.readError ?? owner.readError ?? carry.readError;
   if (readError) return { readError };
-  return { siteCount: site.count, ownerCount: owner.count + carry.articleStarts };
+  // What deleted sites used is articles already (measureSiteMonthCarry).
+  return { siteCount: monthCount(site, true), ownerCount: monthCount(owner, true) + carry.articleStarts };
 }
 
 export type MonthAllowance =

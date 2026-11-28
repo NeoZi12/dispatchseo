@@ -36,6 +36,7 @@ import { articlesPerMonthFor, FREE_ARTICLES_PER_MONTH, freeSpacingDays } from "@
 import type { OperatorSite } from "@/lib/autopilot/operator";
 import { OperatorIssue } from "./operator-issue";
 import { repoMismatchOf } from "@/lib/site-root";
+import { monthGateVerdict } from "@/lib/site-shares-core";
 import { PublishModeMenu } from "@/components/publish-mode-switch";
 import { GrowFasterCard } from "@/components/grow-faster-card";
 
@@ -189,7 +190,48 @@ function messageOf(r: AutopilotReport, gaps: ReturnType<typeof setupGaps>, proje
       link: { href: "/billing#plans", label: "See plans" },
     };
   }
+  // A paid month that is used up (the month gate, usage.ts monthAllowance):
+  // nothing starts until the 1st, and until 2026-11-28 Home said nothing at
+  // all - the calendar just stayed empty with a full queue under it, which
+  // read as "it stopped working". Same counts the gate compares.
+  const paid = paidCapOf(r);
+  if (paid) {
+    const month = monthNameOf(Date.now());
+    const next = firstOfNextMonthLabel(Date.now());
+    if (paid.reason === "share used") {
+      return {
+        title: `That's this site's ${paid.share} ${paid.share === 1 ? "article" : "articles"} for ${month}.`,
+        sub:
+          paid.share < paid.pool
+            ? `The next one starts on ${next}. Your plan has ${paid.pool} a month across your sites, and you choose how they're split.`
+            : `The next one starts on ${next}.`,
+        link: paid.share < paid.pool ? { href: SPLIT_HREF, label: "Change the split" } : { href: "/billing#plans", label: "See plans" },
+      };
+    }
+    return {
+      title: `Your plan's ${paid.pool} articles for ${month} are written.`,
+      sub: `They went out across your sites, so nothing new starts here until ${next}. Your topics stay in the queue, in order.`,
+      link: { href: SPLIT_HREF, label: "See how they were split" },
+    };
+  }
   return null;
+}
+
+/** A paid site whose month is used: its own share, or the owner's pool
+ *  across their sites (site-shares-core monthGateVerdict, on the report's
+ *  counts - the gate's own). Null on the free plan, with no pool, for a
+ *  site with no share, or while the month still has room. */
+function paidCapOf(r: AutopilotReport): { reason: "share used" | "plan used"; share: number; pool: number } | null {
+  const m = r.thisMonth;
+  if (r.plan.free || m.pool == null || m.share == null || m.share <= 0 || m.covered === false) return null;
+  const reason = monthGateVerdict({ share: m.share, pool: m.pool, siteCount: m.used, ownerCount: m.ownerUsed ?? 0 });
+  return reason ? { reason, share: m.share, pool: m.pool } : null;
+}
+
+/** The 1st of next month, as the month gate resets (UTC). */
+function firstOfNextMonthLabel(now: number): string {
+  const d = new Date(now);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toLocaleString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }
 
 /** The line under "This month": this site's real monthly number and what it
