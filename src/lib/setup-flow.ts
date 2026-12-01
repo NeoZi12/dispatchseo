@@ -73,8 +73,14 @@ export type SetupSite = {
   /** The address answers "not found": there is no page there to read or
    *  verify. Refused, and never overridable (an override can't make a page). */
   noPage?: boolean;
-  /** The check refused it and the owner said "my code is on GitHub". */
+  /** The check refused it, or could not tell, and the owner said "my code
+   *  is on GitHub". */
   override?: boolean;
+  /** The check could not prove the site either way: no builder we know, no
+   *  framework we can name, no host that only serves a repo's deploys. The
+   *  address step asks "is its code in a GitHub repo?" and `ok` stays false
+   *  until the owner says yes (which sets `override`). */
+  unproven?: boolean;
   at: number;
 };
 
@@ -377,9 +383,18 @@ async function domainTaken(domain: string): Promise<boolean> {
   return Boolean(holder?.blocking);
 }
 
-/** The address step. Never throws: a probe that fails lets the person
- *  through ("unknown"), the same policy the old qualifier had - our check is
- *  not good enough to turn someone away on a timeout. */
+/** The address step. Never throws: a probe that fails is "unknown", never a
+ *  refusal - our check is not good enough to turn someone away on a timeout.
+ *
+ *  "ok" is only said with proof: a framework we can name, or a host that
+ *  only serves what a repo deployed. Everything else that is not a known
+ *  builder is "unknown", and the address step asks the one question the
+ *  probe cannot answer: is the site's code in a GitHub repo? Until
+ *  2026-12-01 any page that answered and matched nothing was labelled
+ *  "static" and shown as a fit; three free signups in a week (a PHP site on
+ *  shared hosting among them) made an account on that word and quit a
+ *  minute later at "Install the GitHub App". The same reading comes back
+ *  from real repo-built sites too, so it cannot be a refusal either. */
 export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; site: SetupSite | null }> {
   const domain = cleanDomain(raw);
   if (!isValidDomain(domain)) return { verdict: { kind: "idle" }, site: null };
@@ -406,7 +421,7 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
         site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: false, noPage: true, at: Date.now() },
       };
     }
-    return { verdict: { kind: "unknown" }, site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: true, at: Date.now() } };
+    return { verdict: { kind: "unknown" }, site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: false, unproven: true, at: Date.now() } };
   }
   try {
     const [result, extra, home] = await Promise.all([detectPlatform(domain), hostAndBlog(domain), homeStatus(domain)]);
@@ -434,12 +449,13 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
       at: Date.now(),
     };
     if (!v.ok) return { verdict: { kind: "refused", platform: labelFor(result.platform) }, site };
-    // The homepage told us nothing (a bot wall, an error page) but the host
-    // only serves deploys from a repo: that is a fit, said as one.
-    if ((result.platform === "unknown" || result.platform === "unreachable") && !isCodeHost(extra.host)) return { verdict: { kind: "unknown" }, site };
+    // No framework named and no repo-only host: nothing proves it. A host
+    // that only serves deploys from a repo is a fit even when the homepage
+    // told us nothing (a bot wall, an error page).
+    if (!site.framework && !isCodeHost(extra.host)) return { verdict: { kind: "unknown" }, site: { ...site, ok: false, unproven: true } };
     return { verdict: { kind: "ok", framework: site.framework, host: site.host, hasBlog: site.hasBlog }, site };
   } catch {
-    const site: SetupSite = { domain, platform: "unknown", host: null, framework: null, hasBlog: false, ok: true, at: Date.now() };
+    const site: SetupSite = { domain, platform: "unknown", host: null, framework: null, hasBlog: false, ok: false, unproven: true, at: Date.now() };
     return { verdict: { kind: "unknown" }, site };
   }
 }
@@ -470,9 +486,10 @@ export function isCodeHost(host: string | null): boolean {
   return host !== null && CODE_HOSTS.has(host);
 }
 
-/** The owner says the check got it wrong: the site's code IS in a GitHub
- *  repo (a migrated site still hotlinking its old builder's images, a
- *  headless front end we misread). Their word wins - the GitHub step is the
+/** The owner says the site's code IS in a GitHub repo: either the check got
+ *  it wrong (a migrated site still hotlinking its old builder's images, a
+ *  headless front end we misread), or it could not tell and asked them
+ *  (`unproven`). Their word wins - the GitHub step is the
  *  real test, and it fails plainly if there is no repo. Never for "taken":
  *  that one is a fact about our own database, not a guess. */
 export async function overrideSetupSite(rawDomain: string): Promise<SetupSite | null> {

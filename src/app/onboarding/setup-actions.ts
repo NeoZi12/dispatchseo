@@ -3,7 +3,7 @@
 // The new cloud setup's writes (src/lib/setup-flow.ts has the why).
 //
 // A "use server" file: every export is a public endpoint. checkSite,
-// overrideSiteCheck and the three sign-ins run WITHOUT an account - they only
+// overrideSiteCheck, answerRepoQuestion and the three sign-ins run WITHOUT an account - they only
 // probe a public address, set this browser's own cookies, or start a sign-in
 // Supabase itself runs. The rest need a session and act only on the
 // caller's own rows.
@@ -72,6 +72,26 @@ export async function overrideSiteCheck(domain: string): Promise<SiteVerdict> {
   const site = await overrideSetupSite(String(domain ?? "").slice(0, 300));
   const device = (await cookies()).get(DEVICE_COOKIE)?.value;
   if (site && device) await captureServer(device, "site_check_overridden", { domain: site.domain, platform: site.platform }).catch(() => {});
+  return site ? { kind: "ok", framework: null, host: site.host, hasBlog: site.hasBlog } : { kind: "unknown" };
+}
+
+/** The check could not tell how the site is built, so the address step asked
+ *  "is its code in a GitHub repo?" (lib/setup-flow.ts probeSite). Yes: the
+ *  checked address is accepted, the same way an overruled refusal is. No:
+ *  it ends here, before an account exists - "no-repo" rides the refused
+ *  shape and the client words it. Both answers are recorded (app_events),
+ *  so "how many people did the question turn away" has an answer. */
+export async function answerRepoQuestion(domain: string, onGithub: boolean): Promise<SiteVerdict> {
+  if (!isCloudMode()) return { kind: "unknown" };
+  const clean = String(domain ?? "").slice(0, 300);
+  const device = (await cookies()).get(DEVICE_COOKIE)?.value;
+  if (!onGithub) {
+    const site = await readSetupSite();
+    if (device && site) await captureServer(device, "site_repo_answer", { domain: site.domain, answer: "no", platform: site.platform, host: site.host }).catch(() => {});
+    return { kind: "refused", platform: "no-repo" };
+  }
+  const site = await overrideSetupSite(clean);
+  if (site && device) await captureServer(device, "site_repo_answer", { domain: site.domain, answer: "yes", platform: site.platform, host: site.host }).catch(() => {});
   return site ? { kind: "ok", framework: null, host: site.host, hasBlog: site.hasBlog } : { kind: "unknown" };
 }
 

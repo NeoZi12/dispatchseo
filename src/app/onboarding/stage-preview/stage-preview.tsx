@@ -28,7 +28,7 @@ import { cx, FOCUS_RING } from "@/components/ui/styles";
 // (the "plans: free closed" variant). The "first article: waits for review"
 // variant ends Home's first state on the review card instead of live.
 
-type Variant = "ok" | "refused" | "unreadable" | "gsc-missing" | "gsc-stuck" | "free-closed" | "review" | "lovable";
+type Variant = "ok" | "refused" | "unproven" | "unreadable" | "gsc-missing" | "gsc-stuck" | "free-closed" | "review" | "lovable";
 type View = SceneId | "wait";
 const DOMAIN = "leatherandco.com";
 const VIEWS: { id: View; label: string }[] = [
@@ -96,6 +96,10 @@ export function StagePreview({ plans }: { plans: { open: PlanMenu; closed: PlanM
           if (variant === "refused") {
             setVerdict({ kind: "refused", platform: "Wix" });
             setSay("Ah. This one I can't write for, sorry.");
+          } else if (variant === "unproven") {
+            // Waits on the question: "Yes" plays on, "No" ends it here.
+            setVerdict({ kind: "unknown" });
+            setSay("I couldn't tell how it's built. Is its code on GitHub?");
           } else {
             setVerdict({ kind: "ok", framework: "Next.js", host: "Vercel", hasBlog: false });
             cheer("Next.js on Vercel. I can work with this.");
@@ -263,6 +267,16 @@ export function StagePreview({ plans }: { plans: { open: PlanMenu; closed: PlanM
                 setVerdict(v.length > 3 ? { kind: "ok", framework: "Next.js", host: "Vercel", hasBlog: false } : { kind: "idle" });
               }}
               onSubmit={playStart}
+              onAnswer={(onGithub) => {
+                if (onGithub) {
+                  setVerdict({ kind: "ok", framework: null, host: null, hasBlog: false });
+                  cheer("Good. GitHub is the next thing we'll connect.");
+                  after(900, () => playStart());
+                } else {
+                  setVerdict({ kind: "idle" });
+                  setSay("Ah. Then this one I can't write for, sorry.");
+                }
+              }}
               verdict={verdict}
               busy={busy}
             />
@@ -317,6 +331,7 @@ export function StagePreview({ plans }: { plans: { open: PlanMenu; closed: PlanM
           <select value={variant} onChange={(e) => setVariant(e.target.value as Variant)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-ink-muted">
             <option value="ok">site: OK</option>
             <option value="refused">site: Wix (refused)</option>
+            <option value="unproven">site: can&apos;t tell (asks about GitHub)</option>
             <option value="unreadable">site: unreadable</option>
             <option value="gsc-missing">Google: site not in Search Console</option>
             <option value="gsc-stuck">Google: won&apos;t confirm</option>

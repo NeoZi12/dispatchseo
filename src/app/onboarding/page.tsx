@@ -392,11 +392,16 @@ async function cloudSetupFlow(params: OnboardingParams) {
     s.site && s.site.domain === (prefill || s.site.domain)
       ? s.site.taken
         ? { kind: "refused", platform: "taken" }
+        : s.site.noPage
+        ? { kind: "refused", platform: "no-page" }
+        : s.site.unproven && !s.site.override
+        ? { kind: "unknown" }
         : !s.site.ok
         ? { kind: "refused", platform: labelFor(s.site.platform) }
         : s.site.override
           ? { kind: "ok", framework: null, host: s.site.host, hasBlog: s.site.hasBlog }
-          : (s.site.platform === "unknown" || s.site.platform === "unreachable") && !isCodeHost(s.site.host)
+          : // A cookie written before 2026-12-01 has no `unproven` flag.
+            (s.site.platform === "unknown" || s.site.platform === "unreachable") && !isCodeHost(s.site.host)
             ? { kind: "unknown" }
             : { kind: "ok", framework: s.site.framework, host: s.site.host, hasBlog: s.site.hasBlog }
       : { kind: "idle" };

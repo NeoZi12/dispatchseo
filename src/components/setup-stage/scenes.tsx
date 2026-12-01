@@ -70,8 +70,28 @@ function SiteFavicon({ value }: { value: string }) {
   );
 }
 
-export function AddressScene({ value, onChange, onSubmit, onOverride, verdict, busy }: { value: string; onChange: (v: string) => void; onSubmit: () => void; onOverride?: () => void; verdict: SiteVerdict; busy?: boolean }) {
-  const canGo = verdict.kind === "ok" || verdict.kind === "unknown";
+export function AddressScene({
+  value,
+  onChange,
+  onSubmit,
+  onOverride,
+  onAnswer,
+  verdict,
+  busy,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  onOverride?: () => void;
+  /** The check could not tell how the site is built: the owner's answer to
+   *  "is its code in a GitHub repo?". With it, "unknown" is a question and
+   *  its two buttons replace Continue; without it, "unknown" lets through. */
+  onAnswer?: (onGithub: boolean) => void;
+  verdict: SiteVerdict;
+  busy?: boolean;
+}) {
+  const asking = verdict.kind === "unknown" && Boolean(onAnswer);
+  const canGo = verdict.kind === "ok" || (verdict.kind === "unknown" && !asking);
   return (
     <SceneCard id="address" title="Enter your website" lead="We will check if it fits.">
       <form
@@ -135,16 +155,37 @@ export function AddressScene({ value, onChange, onSubmit, onOverride, verdict, b
               ) : null}
             </div>
           ) : null}
-          {verdict.kind === "unknown" ? (
+          {verdict.kind === "unknown" && !asking ? (
             <p className={cx("text-[14px] text-ink-muted", s.pop)}>We couldn&apos;t tell what it&apos;s built on. If its code is in a GitHub repo, you&apos;re good to go.</p>
+          ) : null}
+          {asking ? (
+            <div className={cx("rounded-2xl border border-[#8b5cf6]/30 bg-[#8b5cf6]/[0.07] px-4 py-3.5", s.pop)}>
+              <p className="text-[15.5px] font-medium text-ink">Is this site&apos;s code in a GitHub repo?</p>
+              <p className="mt-1 text-[13.5px] leading-relaxed text-ink-muted">
+                We couldn&apos;t tell how it&apos;s built, and the repo is where your articles get published. Sites made with Lovable, Next.js or Astro usually have one. Sites on WordPress or a hosting control panel usually
+                don&apos;t.
+              </p>
+            </div>
           ) : null}
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="submit" className={BTN_PRIMARY} disabled={!canGo || busy}>
-            Continue
-            <Arrow />
-          </button>
+          {asking ? (
+            <>
+              <button type="button" className={BTN_PRIMARY} onClick={() => onAnswer?.(true)} disabled={busy}>
+                <GithubMark />
+                Yes, it&apos;s on GitHub
+              </button>
+              <button type="button" className={BTN_QUIET} onClick={() => onAnswer?.(false)} disabled={busy}>
+                No, or I&apos;m not sure
+              </button>
+            </>
+          ) : (
+            <button type="submit" className={BTN_PRIMARY} disabled={!canGo || busy}>
+              Continue
+              <Arrow />
+            </button>
+          )}
         </div>
       </form>
     </SceneCard>

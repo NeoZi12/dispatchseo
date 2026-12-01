@@ -19,7 +19,7 @@ import {
 import { BTN_SECONDARY, railFor, type SceneId } from "@/components/setup-stage/primitives";
 import { cleanDomain, isValidDomain } from "@/lib/domain";
 import { cx, FOCUS_RING } from "@/components/ui/styles";
-import { checkSite, chooseFreePlan, choosePublishMode, createSite, overrideSiteCheck, pickSetupRepo, startEmailSignIn, startOAuthSignIn } from "./setup-actions";
+import { answerRepoQuestion, checkSite, chooseFreePlan, choosePublishMode, createSite, overrideSiteCheck, pickSetupRepo, startEmailSignIn, startOAuthSignIn } from "./setup-actions";
 
 // The live setup stage. The server decides which step this is (from
 // evidence, lib/setup-flow.ts) and hands it in; this only holds what is
@@ -45,14 +45,18 @@ function okLine(v: Extract<SiteVerdict, { kind: "ok" }>): string {
 const isTaken = (v: SiteVerdict) => v.kind === "refused" && v.platform === "taken";
 /** "no-page" rides the same shape: the address answers "not found". */
 const isNoPage = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-page";
+/** "no-repo" too: the check couldn't tell how the site is built, asked, and
+ *  the owner said its code is not in a GitHub repo. */
+const isNoRepo = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-repo";
 
 function lineFor(v: SiteVerdict, signedIn: boolean): string {
   if (v.kind === "checking") return "One second…";
   if (isTaken(v)) return "You've started this one before. Sign in and we pick it up from there.";
   if (isNoPage(v)) return "Hm. There's no page at that address.";
+  if (isNoRepo(v)) return "Ah. Then this one I can't write for, sorry.";
   if (v.kind === "refused") return "Ah. This one I can't write for, sorry.";
   if (v.kind === "ok") return okLine(v);
-  if (v.kind === "unknown") return "I couldn't tell what it's built on. If the code's on GitHub, we're good.";
+  if (v.kind === "unknown") return "I couldn't tell how it's built. Is its code on GitHub?";
   return signedIn ? "You're signed in. Which site is it for?" : "Hi. What's your site's address?";
 }
 
@@ -163,6 +167,29 @@ export function SetupClient(props: {
     if (asked.current !== mine) return;
     setVerdict(v);
     cheer("Fair enough - GitHub will tell us for sure.");
+  }
+
+  // The check couldn't tell how the site is built and asked. "Yes" is the
+  // owner's Continue as well: one click, not an answer and then a button.
+  async function answerRepo(onGithub: boolean) {
+    const mine = ++asked.current;
+    setBusy(true);
+    setError(null);
+    let v: SiteVerdict;
+    try {
+      v = await answerRepoQuestion(cleanDomain(address), onGithub);
+    } catch {
+      v = { kind: "unknown" };
+    }
+    setBusy(false);
+    if (asked.current !== mine) return;
+    setVerdict(v);
+    if (v.kind !== "ok") {
+      setSay(lineFor(v, props.signedIn));
+      return;
+    }
+    cheer("Good. GitHub is the next thing we'll connect.");
+    await addressContinue();
   }
 
   // GitHub opens in its own tab so the guide stays here to look back at.
@@ -345,9 +372,24 @@ export function SetupClient(props: {
             }}
             onSubmit={() => void addressContinue()}
             onOverride={() => void overrideCheck()}
-            verdict={isTaken(verdict) || isNoPage(verdict) ? { kind: "idle" } : verdict}
+            onAnswer={(onGithub) => void answerRepo(onGithub)}
+            verdict={isTaken(verdict) || isNoPage(verdict) || isNoRepo(verdict) ? { kind: "idle" } : verdict}
             busy={busy}
           />
+          {isNoRepo(verdict) ? (
+            <div className="mt-4 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-[14.5px] leading-relaxed text-ink">
+              <p className="font-medium">Then we can&apos;t publish to {domain} yet.</p>
+              <p className="mt-1 text-ink-muted">Every article goes out through the GitHub repo a site is built from, so without one there&apos;s nowhere for them to land. Sorry - we&apos;d rather tell you now than after you&apos;ve signed up.</p>
+              <button
+                type="button"
+                onClick={() => void answerRepo(true)}
+                disabled={busy}
+                className="mt-2 cursor-pointer text-[13.5px] text-ink-muted underline decoration-line underline-offset-4 hover:text-ink disabled:opacity-50"
+              >
+                Actually, its code is on GitHub - continue
+              </button>
+            </div>
+          ) : null}
           {isNoPage(verdict) ? (
             <p className="mt-4 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-[14.5px] text-ink">
               {domain} answers &quot;page not found&quot;, so there&apos;s nothing there for us to read or publish next to. Type the address your site opens at.
