@@ -159,7 +159,7 @@ export type AiReport = {
   prev: { reads: number; people: number };
   engines: EngineRow[];
   bots: Array<{ name: string; cls: BotClass; hits: number }>;
-  /** Pages AI crawlers read most (all three AI classes). */
+  /** Pages AI crawlers read most (all three AI classes), over the newest 1000 AI reads in the range. */
   pages: Array<{ path: string; hits: number }>;
   /** Latest AI reads, newest first. */
   feed: Array<{ at: string; bot: string; cls: BotClass; path: string }>;
@@ -178,21 +178,57 @@ export type AiReport = {
 
 type BotDay = { day: string; bot_name: string; area: string; hits: number };
 
+// The database answers at most 1000 rows per request, silently. owner_bots_daily
+// returns one row per day, crawler name and area, and the long tail of one-off
+// crawler names makes that about 90 rows a day - so a single 30-day call came
+// back cut off after day 12 and every later day drew as zero (seen 2026-12-09:
+// the chart flat from Nov 22, 890 reads shown where 2310 happened). The window
+// is read in short spans, each paged to its end, so nothing can be cut.
+const BOT_SPAN_DAYS = 5;
+const BOT_PAGE = 1000;
+const BOT_PARALLEL = 12;
+
+async function botSpan(from: number, to: number): Promise<BotDay[]> {
+  const out: BotDay[] = [];
+  for (let off = 0; ; off += BOT_PAGE) {
+    const { data, error } = await db()
+      .rpc("owner_bots_daily", { p_from: ISO(from), p_to: ISO(to) })
+      // A full order, or two pages of the same span could overlap.
+      .order("day")
+      .order("bot_name")
+      .order("area")
+      .range(off, off + BOT_PAGE - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as BotDay[];
+    out.push(...rows);
+    if (rows.length < BOT_PAGE) return out;
+  }
+}
+
+/** Every crawler row in [from, to). A span boundary may split a UTC day into
+ *  two rows for the same day and bot; every reader below adds hits up. */
+async function botsDaily(from: number, to: number): Promise<BotDay[]> {
+  const spans: Array<[number, number]> = [];
+  for (let t = from; t < to; t += BOT_SPAN_DAYS * DAY) spans.push([t, Math.min(t + BOT_SPAN_DAYS * DAY, to)]);
+  const out: BotDay[] = [];
+  for (let i = 0; i < spans.length; i += BOT_PARALLEL) {
+    const parts = await Promise.all(spans.slice(i, i + BOT_PARALLEL).map(([a, b]) => botSpan(a, b)));
+    for (const part of parts) out.push(...part);
+  }
+  return out;
+}
+
 export async function aiReport(range: Range, productProjectId: string | null, now = Date.now()): Promise<AiReport> {
   const w = windows(range, now);
-  const [daily, prevDaily, feedRes, firstRes, refRes, citeRes, customers] = await Promise.all([
-    db().rpc("owner_bots_daily", { p_from: ISO(w.from), p_to: ISO(w.to) }),
-    db().rpc("owner_bots_daily", { p_from: ISO(w.prevFrom), p_to: ISO(w.prevTo) }),
-    db()
-      .from("web_visits")
-      .select("at, bot_name, path")
-      .eq("bot", true)
-      .eq("kind", "server")
-      .in("area", ["site", "file"])
-      .gte("at", ISO(w.from))
-      .order("at", { ascending: false })
-      .limit(1500),
-    db().from("web_visits").select("at").eq("bot", true).order("at", { ascending: true }).limit(1),
+  const firstRes = await db().from("web_visits").select("at").eq("bot", true).order("at", { ascending: true }).limit(1);
+  // Nothing was recorded before the first crawler row: a 12-month window
+  // would otherwise spend most of its requests on empty months.
+  const since = Date.parse((firstRes.data as Array<{ at: string }> | null)?.[0]?.at ?? "") || 0;
+  const recorded = (from: number, to: number) => botsDaily(Math.min(Math.max(from, since - DAY), to), to);
+  const [daily, prevDaily, refRes, citeRes, customers] = await Promise.all([
+    recorded(w.from, w.to),
+    // The comparison line is a nice-to-have: a failed read leaves it at zero.
+    recorded(w.prevFrom, w.prevTo).catch(() => [] as BotDay[]),
     // Human visits whose referrer or tag can be an AI assistant, this range
     // and the one before (channelOf() does the exact match below).
     db()
@@ -216,8 +252,6 @@ export async function aiReport(range: Range, productProjectId: string | null, no
       : Promise.resolve({ data: null, error: null }),
     badgeHosts(),
   ]);
-  if (daily.error) throw daily.error;
-
   const days: string[] = [];
   for (let t = w.from; t < w.to; t += DAY) days.push(ISO(t).slice(0, 10));
   const prevDays: string[] = [];
@@ -243,7 +277,7 @@ export async function aiReport(range: Range, productProjectId: string | null, no
     ENGINES.map((e) => [e.key, { ...e, reads: 0, live: 0, people: 0, checks: 0, cited: 0, lastChecked: null, bots: [], botHits: new Map() }]),
   );
 
-  for (const r of (daily.data ?? []) as BotDay[]) {
+  for (const r of daily) {
     const name = r.bot_name || "unknown";
     const cls = botClass(name);
     const hits = Number(r.hits) || 0;
@@ -267,7 +301,7 @@ export async function aiReport(range: Range, productProjectId: string | null, no
     else if (cls === "training") training[i] += hits;
   }
   let prevReadsTotal = 0;
-  for (const r of ((prevDaily.data ?? []) as BotDay[])) {
+  for (const r of prevDaily) {
     if (!isAi(botClass(r.bot_name || "unknown"))) continue;
     const hits = Number(r.hits) || 0;
     prevReadsTotal += hits;
@@ -275,13 +309,28 @@ export async function aiReport(range: Range, productProjectId: string | null, no
     if (i != null) prevReads[i] += hits;
   }
 
-  const rows = ((feedRes.data ?? []) as Array<{ at: string; bot_name: string | null; path: string }>).map((r) => ({
+  // The newest AI reads, for the feed and the most-read pages. Asked for by
+  // the AI crawler names this range actually saw: unfiltered, the 1000-row
+  // answer was four parts search and SEO crawlers and covered two days.
+  const aiNames = [...byBot.keys()].filter((name) => isAi(botClass(name)));
+  const feedRes = aiNames.length
+    ? await db()
+        .from("web_visits")
+        .select("at, bot_name, path")
+        .eq("bot", true)
+        .eq("kind", "server")
+        .in("area", ["site", "file"])
+        .in("bot_name", aiNames)
+        .gte("at", ISO(w.from))
+        .order("at", { ascending: false })
+        .limit(1000)
+    : { data: [] };
+  const aiRows = ((feedRes.data ?? []) as Array<{ at: string; bot_name: string | null; path: string }>).map((r) => ({
     at: r.at,
     bot: r.bot_name ?? "unknown",
     cls: botClass(r.bot_name ?? "unknown"),
     path: r.path,
   }));
-  const aiRows = rows.filter((r) => isAi(r.cls));
   const pageHits = new Map<string, number>();
   for (const r of aiRows) pageHits.set(r.path, (pageHits.get(r.path) ?? 0) + 1);
 
