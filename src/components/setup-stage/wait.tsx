@@ -54,7 +54,7 @@ export type FirstArticleProgress = {
    *  finished and waiting for that click. */
   blocker?:
     | { kind: "repo"; repo: string; empty: boolean; domain: string; href: string; topic: string | null }
-    | { kind: "lovable"; address: string; topic: string | null; written: boolean }
+    | { kind: "lovable"; address: string; topic: string | null; written: boolean; /** The owner's project in Lovable, when its README names it. */ projectUrl?: string | null }
     | null;
   /** Review before publishing (article-review.ts): the first article is
    *  written and waits for the owner's Publish. `href` opens it in the
@@ -152,7 +152,7 @@ function LovablePublishCard({ b }: { b: LovableBlocker }) {
             We added one small file to your project that switches on <span className="break-words font-medium text-ink">{b.address}</span>. Lovable only puts changes on your live site when you
             press Publish, so this one click is yours. You do it once: after that, every article goes live by itself.
           </p>
-          <a href="https://lovable.dev/projects" target="_blank" rel="noreferrer" className={cx(BTN_PRIMARY, "mt-6 w-full sm:w-auto")}>
+          <a href={b.projectUrl ?? "https://lovable.dev/projects"} target="_blank" rel="noreferrer" className={cx(BTN_PRIMARY, "mt-6 w-full sm:w-auto")}>
             Open Lovable
             <Arrow />
           </a>

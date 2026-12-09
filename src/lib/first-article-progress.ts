@@ -7,6 +7,7 @@ import { MAX_ATTEMPTS, type JobKind } from "@/lib/jobs";
 import { publishTarget, type Project } from "@/lib/projects";
 import { hostedBase, reachableArticleUrl } from "@/lib/hosted-blog";
 import { forwardingKind, lovableFileMerged, lovablePublishPending } from "@/lib/hosted-rewrite";
+import { lovableProjectUrl } from "@/lib/lovable-project-url";
 import { backendBaseUrl } from "@/lib/pipeline-pack";
 import { launchStepError, urlPrefixProperty } from "@/lib/job-handlers/launch";
 import type { FirstArticleProgress, ProgressStep, StuckNote } from "@/components/setup-stage/wait";
@@ -142,7 +143,7 @@ export async function firstArticleProgress(
       // Shown once the file is merged AND the launch's first pass is
       // through: by then the route file and Google's verification file are
       // both in the repo, so the owner's one Publish carries both.
-      if (launchRan) blocker = { kind: "lovable", address: hostedBase(project).replace(/^https?:\/\//, ""), topic: null, written: false };
+      if (launchRan) blocker = { kind: "lovable", address: hostedBase(project).replace(/^https?:\/\//, ""), topic: null, written: false, projectUrl: await lovableProjectUrl(project) };
     } else if (pr === "manual") {
       stuck.blog = { text: "Your host needs one forwarding rule we can't add for you.", href: "/settings#publishing", linkLabel: "See the rule" };
     } else if (blogError) {

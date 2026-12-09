@@ -73,6 +73,7 @@ export function ForwardingHelp({
   hostedKey,
   path = "blog",
   lovable = false,
+  lovableUrl = null,
   className = "",
 }: {
   live: boolean;
@@ -83,6 +84,8 @@ export function ForwardingHelp({
    *  Publish click in Lovable puts it on the live site. "merge" while the
    *  pull request is still open (the click would carry nothing yet). */
   lovable?: "publish" | "merge" | false;
+  /** The owner's project in Lovable (lovable-project-url.ts), else null. */
+  lovableUrl?: string | null;
   /** The public path the rule listens on (hostedPath): blog or articles. */
   path?: string;
   className?: string;
@@ -93,7 +96,7 @@ export function ForwardingHelp({
       <div className={className}>
         <p className="text-[13px] leading-relaxed text-ink-muted">
           Press Publish in your Lovable project. That one click puts your blog on your site, and this turns green on its own.{" "}
-          <a href="https://lovable.dev/projects" className="font-medium text-accent underline decoration-accent/40 underline-offset-[3px]" target="_blank" rel="noreferrer">
+          <a href={lovableUrl ?? "https://lovable.dev/projects"} className="font-medium text-accent underline decoration-accent/40 underline-offset-[3px]" target="_blank" rel="noreferrer">
             Open Lovable
           </a>
         </p>
