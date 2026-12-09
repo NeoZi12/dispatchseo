@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { firstImpressionsHtml, monthlySummaryHtml } from "./email/templates";
+import { firstImpressionsEmail, monthlySummaryEmail, type EmailParts } from "./email/templates";
 import { captureServer } from "./posthog-server";
 import { publishTarget, writerMode, type Project } from "./projects";
 import { sitePath } from "./site-root";
@@ -86,11 +86,11 @@ async function ownerEmail(userId: string): Promise<string | null> {
   return data?.user?.email ?? null;
 }
 
-async function send(to: string, subject: string, text: string, html: string, slug: string): Promise<boolean> {
+async function send(to: string, mail: EmailParts, slug: string): Promise<boolean> {
   const res = await fetch(RESEND_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: process.env.CUSTOMER_EMAIL_FROM, to, subject, text, html }),
+    body: JSON.stringify({ from: process.env.CUSTOMER_EMAIL_FROM, to, ...mail }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) console.warn(`[good-news-email] ${slug}: Resend answered ${res.status}`);
@@ -161,19 +161,7 @@ export async function checkFirstImpressions(project: Site, today = new Date()): 
     const dashboard = await backendBaseUrl();
     const domain = siteName(project);
     const seen = plural(impressions, "time", "times");
-    const sent = await send(
-      to,
-      `Google is showing your article on ${domain}`,
-      `Hi,\n\n` +
-        `People searching on Google have seen this article from ${domain} in their results ${seen} so far:\n\n` +
-        `${article.title}\n${article.url}\n\n` +
-        `That was the slow part. A new page often waits weeks before Google shows it to anyone. ` +
-        `Clicks usually follow as the article moves up the results.\n\n` +
-        `Your dashboard: ${dashboard}\n\n` +
-        `DispatchSEO`,
-      firstImpressionsHtml({ base: dashboard, domain, title: article.title, url: article.url, impressions, dashboard }),
-      project.slug,
-    );
+    const sent = await send(to, firstImpressionsEmail({ base: dashboard, domain, title: article.title, url: article.url, impressions, dashboard }), project.slug);
     if (!sent) return "send failed, retrying tomorrow";
     await captureServer(project.owner_user_id, "first_impressions_noted", { project_id: project.id, emailed: true, first_date: firstDate });
     return `sent (${seen})`;
@@ -187,7 +175,7 @@ export async function checkFirstImpressions(project: Site, today = new Date()): 
 
 const MONTHLY_FROM_DAY = 4; // Search Console runs 2-3 days behind
 const MONTHLY_TO_DAY = 12; // a site that missed the window waits for next month
-const MONTHLY_LIST = 5;
+const MONTHLY_LIST = 3;
 
 /**
  * Last month's summary, sent once between the 4th and the 12th. Something to
@@ -248,29 +236,14 @@ export async function maybeSendMonthlySummary(project: Site, now = new Date()): 
     const domain = siteName(project);
     const list = published.slice(0, MONTHLY_LIST).map((r) => ({ title: r.title?.trim() || "Your article", url: r.published_url }));
 
-    const head = published.length
-      ? plural(published.length, "new article", "new articles")
-      : `seen on Google ${plural(impressions, "time", "times")}`;
-    const text =
-      `Hi,\n\n` +
-      `Here's ${monthName} on ${domain}.\n\n` +
-      (published.length ? `${plural(published.length, "new article", "new articles")}:\n` + list.map((a) => `- ${a.title}\n  ${a.url}`).join("\n") + "\n\n" : "") +
-      (google
-        ? `Google showed your articles ${plural(impressions, "time", "times")}` + (clicks > 0 ? ` and sent ${plural(clicks, "visit", "visits")} to them` : "") + `.\n\n`
-        : "") +
-      `Your dashboard: ${dashboard}\n\n` +
-      `DispatchSEO`;
-
     const sent = await send(
       to,
-      `${domain} in ${monthName}: ${head}`,
-      text,
-      monthlySummaryHtml({ base: dashboard, domain, month: monthName, articles: list, published: published.length, google, dashboard }),
+      monthlySummaryEmail({ base: dashboard, domain, month: monthName, articles: list, published: published.length, google, dashboard }),
       project.slug,
     );
     if (!sent) return "send failed, retrying tomorrow";
     await captureServer(project.owner_user_id, "monthly_summary_emailed", { project_id: project.id, month, published: published.length, impressions, clicks });
-    return `sent (${head})`;
+    return `sent (${published.length} new, ${impressions} views)`;
   } catch (e) {
     console.warn(`[good-news-email] ${project.slug}: ${e instanceof Error ? e.message : String(e)}`);
     return `skipped: ${e instanceof Error ? e.message : String(e)}`;

@@ -1,4 +1,4 @@
-import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarningHtml } from "@/lib/email/templates";
+import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarningHtml, reviewReadyEmail } from "@/lib/email/templates";
 
 // Dev-only design review of the customer emails, with fixtures: renders the
 // exact HTML the senders hand Resend, and sends nothing. Same contract as
@@ -9,6 +9,7 @@ import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarnin
 //   /email-preview?email=first-article    "Your first article is live"
 //   /email-preview?email=first-article-no-cover
 //   /email-preview?email=pause            the free plan's pause warning
+//   /email-preview?email=review           "ready for your review" (paid, review mode)
 //   /email-preview?email=first-impressions "Google is showing your article"
 //   /email-preview?email=monthly          the monthly summary
 //   /email-preview?email=monthly-no-google  ...for a site without Search Console
@@ -40,6 +41,8 @@ function render(name: string, base: string): string | null {
       });
     case "pause":
       return pauseWarningHtml({ base, domain: FIXTURE.domain, pauseOn: "December 3", loginUrl: `${base}/login` });
+    case "review":
+      return reviewReadyEmail({ base, domain: FIXTURE.domain, title: FIXTURE.title, link: `${base}/review/x`, settings: `${base}/settings`, first: false }).html;
     case "first-impressions":
       return firstImpressionsHtml({ base, domain: FIXTURE.domain, title: FIXTURE.title, url: FIXTURE.url, impressions: 37, dashboard: `${base}/dashboard` });
     case "monthly":
@@ -61,7 +64,7 @@ function render(name: string, base: string): string | null {
   }
 }
 
-const NAMES = ["first-article", "first-article-no-cover", "pause", "first-impressions", "monthly", "monthly-no-google"];
+const NAMES = ["first-article", "first-article-no-cover", "pause", "review", "first-impressions", "monthly", "monthly-no-google"];
 
 export function GET(req: Request): Response {
   if (process.env.NODE_ENV === "production") return new Response("Not found", { status: 404 });
