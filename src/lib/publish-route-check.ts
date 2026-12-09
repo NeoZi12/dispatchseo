@@ -156,6 +156,11 @@ async function decide(project: Project): Promise<PublishRouteCheck> {
   // wire) could each turn it into a rule we can write.
   if (!planning.treeOk || planning.readFailed) return unknown("repo not fully read");
   if (planning.ambiguous) return { fit: "cant", route: "hosted", reason: "ambiguous-monorepo" };
+  // An older Lovable project on a lovable.app address is on Lovable's own
+  // hosting whatever the host read said: no unread homepage can make that a
+  // Vercel site, so it is refused here rather than launched into a stall on
+  // "your host needs one forwarding rule".
+  if (planning.plan.why === "lovable-legacy" && /\.lovable\.app$/i.test(project.domain ?? "")) return { fit: "cant", route: "hosted", reason: "lovable-legacy" };
   if (planning.host === "unknown" || planning.host === null) return unknown("site host not read");
   if (planning.plan.why === "lovable-legacy") return { fit: "cant", route: "hosted", reason: "lovable-legacy" };
   // A GitHub Pages address with no folder on the row: either a user site at
