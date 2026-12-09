@@ -7,6 +7,7 @@ import { ordersByUser, polarOrders, polarOrdersError, summarize, revenueUsd, typ
 import { memoMinute } from "./owner-memo";
 import { claudeCredit, type ClaudeCredit } from "./claude-credit";
 import { siteSetupProgress, type SetupProgress } from "./owner-setup";
+import { stallsFor, type Stall } from "./owner-stall";
 import { nextArticles, type NextArticle } from "./owner-next-article";
 import { repoMismatchOf } from "./site-root";
 
@@ -401,6 +402,10 @@ export type Customer = {
   /** Where they stand in setup, for accounts with a site and no article yet
    *  (owner-setup.ts); null once an article is out, or for accounts with no site. */
   setup: SetupProgress | null;
+  /** Where they stopped, when no site of theirs has a published article
+   *  (owner-stall.ts): the setup step, the final-check refusal, or what holds
+   *  a launched site's first article. Null once an article is out. */
+  stall: (Stall & { domain: string }) | null;
 };
 
 export type CustomersReport = {
@@ -765,6 +770,7 @@ async function customersReportFresh(range: Range, now = Date.now()): Promise<Cus
       daysActiveRecent: act?.days ?? 0,
       nextArticle: null,
       setup: null,
+      stall: null,
     };
   });
 
@@ -778,6 +784,22 @@ async function customersReportFresh(range: Range, now = Date.now()): Promise<Cus
       c.setup = p && !p.complete ? p : null;
     }),
   );
+
+  // Where each customer without a published article stopped. Their newest
+  // site first: an account that tried a second site is stuck on that one.
+  const stallFor = customers.filter((c) => !c.operator && c.sites.length > 0);
+  const live = (c: Customer) => c.plan.status === "active" || c.plan.status === "trialing" || c.plan.status === "past_due";
+  const stalls = await stallsFor(
+    stallFor.flatMap((c) => c.sites.map((s) => s.id)),
+    (ownerId) => stallFor.some((c) => c.userId === ownerId && live(c)),
+  );
+  const created = new Map(projects.map((p) => [p.id, p.created_at]));
+  for (const c of stallFor) {
+    const newest = [...c.sites].sort((a, b) => String(created.get(b.id) ?? "").localeCompare(String(created.get(a.id) ?? "")));
+    if (newest.some((s) => !stalls.has(s.id) && s.hosted)) continue; // a site of theirs has a published article
+    const site = newest.find((s) => stalls.has(s.id));
+    c.stall = site ? { ...stalls.get(site.id)!, domain: site.domain } : null;
+  }
 
   // Each hosted site's next article, in the queue's own projection - the
   // date and title the customer sees on their Home. Owned sites only.

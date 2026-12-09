@@ -462,7 +462,18 @@ export async function failRun(run: WriterRun, reason: string, costUsd = 0, kind?
   // so without this an outage on our side cost a free owner half their month.
   // Only this run's own ledger row (stamped in recordIfFree) is ever removed.
   const startId = run.stage_outputs.free_start_id;
-  const ours = kind === "infra" || run.stage === "pick" || (run.stage === "research" && extra.unreadable_serp === true && Number(run.cost_usd) + costUsd < 0.01);
+  let ours = kind === "infra" || run.stage === "pick" || (run.stage === "research" && extra.unreadable_serp === true && Number(run.cost_usd) + costUsd < 0.01);
+  // A new site's first article failing is refunded too: usage.ts
+  // firstTryGraceRunId gives it one more try the next day, and that try
+  // must not use the second of the free month's two articles.
+  if (!ours && typeof startId === "string") {
+    try {
+      const { firstTryGraceRunIdFor } = await import("@/lib/autopilot/usage");
+      ours = (await firstTryGraceRunIdFor(run.project_id)) === run.id;
+    } catch {
+      // No grace on a read error: the start stays counted, as before.
+    }
+  }
   if (ours && typeof startId === "string") {
     try {
       const { refundFreeStart } = await import("@/lib/free-gate");

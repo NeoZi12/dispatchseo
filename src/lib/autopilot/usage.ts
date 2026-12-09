@@ -66,6 +66,56 @@ async function quotaBucket(projectId: string): Promise<string[]> {
   return ids.includes(projectId) ? ids : [projectId, ...ids];
 }
 
+type RunFailure = { status: string; stage: string; cost_usd?: number | string | null; failure_kind: string | null; unreadable?: string | null };
+
+/** A failed run that was OUR side's fault, not the article's: a vendor
+ *  fault (failure_kind "infra"), or page one unreadable for under a cent.
+ *  The one rule usage counting, the scheduler's slot return and the free
+ *  refund (writer/runs.ts failRun) share. */
+export function ourFailure(r: RunFailure): boolean {
+  return r.status === "failed" && (r.failure_kind === "infra" || (r.stage === "research" && r.unreadable === "true" && Number(r.cost_usd ?? 0) < 0.01));
+}
+
+/**
+ * The first-try grace. A site whose only attempt so far failed after pick
+ * (the quality gate turned the article down, say) and that has never had an
+ * article gets ONE more try the next day: the run is not counted against the
+ * week, does not set the spacing, and a free start is refunded. Without it a
+ * new site's first failure meant two weeks of silence (free spacing), the
+ * window in which a new owner decides the product doesn't work
+ * (tikariymachupicchu, evnmovies). Only the site's FIRST such failure, and
+ * only if no article was written before it: the second failure counts
+ * normally, so a site that always fails can't spend daily. Stable after the
+ * retry (succeeded or not), so the week never re-counts it later.
+ *
+ * Returns that run's id, or null when the site has none. Fails closed
+ * (null: no grace) on a read error. `ids` is the quota bucket.
+ */
+export async function firstTryGraceRunId(ids: string[]): Promise<string | null> {
+  if (!ids.length) return null;
+  const [drafts, runs] = await Promise.all([
+    db().from("article_drafts").select("created_at").in("project_id", ids).eq("client_kind", CLIENT_KIND).neq("status", "rejected").order("created_at", { ascending: true }).limit(1),
+    db()
+      .from("writer_runs")
+      .select("id, created_at, status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp")
+      .in("project_id", ids)
+      .eq("status", "failed")
+      .neq("stage", "pick")
+      .order("created_at", { ascending: true })
+      .limit(50),
+  ]);
+  if (drafts.error || runs.error) return null;
+  const first = ((runs.data ?? []) as unknown as (RunFailure & { id: string; created_at: string })[]).find((r) => !ourFailure(r));
+  if (!first) return null;
+  const firstArticle = (drafts.data as { created_at: string }[] | null)?.[0]?.created_at;
+  return firstArticle && firstArticle < first.created_at ? null : first.id;
+}
+
+/** The first-try grace for one project, in its quota bucket. */
+export async function firstTryGraceRunIdFor(projectId: string): Promise<string | null> {
+  return firstTryGraceRunId(await quotaBucket(projectId));
+}
+
 /** Articles counted against this ISO week, and when the last one started.
  *  A read error answers zeros rather than throwing: the dashboard report
  *  renders from this and must not fail on a blip. */
@@ -112,14 +162,14 @@ export async function usageFor(ids: string[], since: string): Promise<WeekUsage>
       // pick (spent a slot). Runs that produced a draft are counted above.
       db()
         .from("writer_runs")
-        .select("status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp")
+        .select("id, status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp")
         .in("project_id", ids)
         .is("draft_id", null)
         .gte("created_at", since),
       // Spacing counts every run that got past pick, failed ones included: a
       // failing pipeline must not start a fresh (paid) run every morning. A
       // run that died AT pick spent next to nothing and must not delay a try.
-      db().from("writer_runs").select("created_at, status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp").in("project_id", ids).order("created_at", { ascending: false }).limit(10),
+      db().from("writer_runs").select("id, created_at, status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp").in("project_id", ids).order("created_at", { ascending: false }).limit(10),
       db()
         .from("article_drafts")
         .select("created_at")
@@ -131,7 +181,7 @@ export async function usageFor(ids: string[], since: string): Promise<WeekUsage>
     ]);
     if (draftsRes.error || runsRes.error) return { ...ZERO, readError: (draftsRes.error ?? runsRes.error)!.message };
     const drafts = (draftsRes.data ?? []) as { status: string }[];
-    const runs = (runsRes.data ?? []) as { status: string; stage: string; cost_usd: number | string | null; failure_kind: string | null; unreadable: string | null }[];
+    const runs = (runsRes.data ?? []) as unknown as (RunFailure & { id: string })[];
     const published = drafts.filter((d) => d.status === "published").length;
     const running = runs.filter((r) => r.status === "running").length;
     // A run stopped by OUR side (failure_kind "infra": DataForSEO ceiling,
@@ -145,13 +195,15 @@ export async function usageFor(ids: string[], since: string): Promise<WeekUsage>
     // the returned slot and the site waits anyway.
     // Same predicate as scheduler.ts returnSlotAfterOurFailure, so the slot
     // the scheduler hands back is never re-taken here by a different rule.
-    const ours = (r: { status: string; stage: string; cost_usd?: number | string | null; failure_kind: string | null; unreadable?: string | null }) =>
-      r.status === "failed" &&
-      (r.failure_kind === "infra" || (r.stage === "research" && r.unreadable === "true" && Number(r.cost_usd ?? 0) < 0.01));
+    // And the site's first failure before it ever had an article
+    // (firstTryGraceRunId): it gets one more try, so the week neither counts
+    // it nor spaces from it. Only asked when a failed run is in view.
+    const lastRuns = (lastRunsRes.data ?? []) as unknown as (RunFailure & { id: string; created_at: string })[];
+    const anyFailed = runs.some((r) => r.status === "failed") || lastRuns.some((r) => r.status === "failed");
+    const grace = anyFailed ? await firstTryGraceRunId(ids) : null;
+    const ours = (r: RunFailure & { id: string }) => ourFailure(r) || (r.status === "failed" && r.id === grace);
     const failed = runs.filter((r) => r.status === "failed" && r.stage !== "pick" && !ours(r)).length;
-    const recent = ((lastRunsRes.data ?? []) as { created_at: string; status: string; stage: string; cost_usd: number | string | null; failure_kind: string | null; unreadable: string | null }[]).filter(
-      (r) => !(r.status === "failed" && r.stage === "pick") && !ours(r),
-    );
+    const recent = lastRuns.filter((r) => !(r.status === "failed" && r.stage === "pick") && !ours(r));
     const lastStartedAt =
       [recent[0]?.created_at, (lastDraftRes.data as { created_at: string } | null)?.created_at]
         .filter((x): x is string => Boolean(x))

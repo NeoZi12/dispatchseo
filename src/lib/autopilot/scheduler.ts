@@ -15,7 +15,7 @@ import { repoCanStandInForSite } from "@/lib/repo-site-read";
 import { cadence, DAY_MS, researchEveryMs, utcDay } from "./math";
 import { generateSiteProfile } from "./profile";
 import { keywordDataBlocked, runResearch, type ResearchOutcome } from "./research";
-import { monthAllowanceWithCount, paceToday, weekUsage } from "./usage";
+import { firstTryGraceRunIdFor, monthAllowanceWithCount, ourFailure, paceToday, weekUsage } from "./usage";
 import { readResearchState } from "@/lib/keyword-research-cache";
 import { rampFor } from "./ramp";
 import { pauseWriter } from "./pause";
@@ -157,6 +157,12 @@ export async function runScheduler(
   if (project.writer_paused_at) return { skipped: `paused: ${project.writer_pause_reason ?? "by the owner"}`, next_article_at: null };
   const gate = await writerGate(project.id);
   if (!gate.allowed) return { skipped: `plan inactive: ${gate.reason}` };
+  // A cloud site whose setup never finished (setup_connected_at is stamped
+  // by setup's last step, after every check that can refuse the site) gets
+  // no crawl, research or article: tikariymachupicchu and evnmovies were
+  // refused at that step and still got a paid writer run each. Strictly
+  // null: undefined is a database without the column (migration 0062).
+  if (isCloudMode() && project.setup_connected_at === null) return { skipped: "setup incomplete: the owner hasn't finished setup" };
   // Setup first (CLAUDE.md: crons never run what setup hasn't finished). An
   // article with nowhere to go would only pile up as blocked_setup and eat
   // the week's quota before the owner connected anything.
@@ -356,19 +362,28 @@ async function returnSlotAfterOurFailure(project: Project, now: Date): Promise<v
   if (!project.next_article_at || Date.parse(project.next_article_at) <= now.getTime()) return;
   const { data } = await db()
     .from("writer_runs")
-    .select("status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp")
+    .select("id, created_at, status, stage, cost_usd, failure_kind:stage_outputs->>failure_kind, unreadable:stage_outputs->>unreadable_serp")
     .eq("project_id", project.id)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  const last = data as { status: string; stage: string; cost_usd: number | string | null; failure_kind: string | null; unreadable: string | null } | null;
+  const last = data as { id: string; created_at: string; status: string; stage: string; cost_usd: number | string | null; failure_kind: string | null; unreadable: string | null } | null;
   if (last?.status !== "failed") return;
   // Research that found page one unreadable (bot walls) spent about a cent
   // and wrote nothing: same as a refusal at pick, the next idea gets the slot.
-  const unreadableSerp = last.stage === "research" && last.unreadable === "true" && Number(last.cost_usd ?? 0) < 0.01;
-  if (last.failure_kind !== "infra" && last.stage !== "pick" && !unreadableSerp) return;
-  await setNextArticleAt(project.id, now);
-  project.next_article_at = now.toISOString();
+  if (ourFailure(last) || last.stage === "pick") {
+    await setNextArticleAt(project.id, now);
+    project.next_article_at = now.toISOString();
+    return;
+  }
+  // A new site's first article failed (usage.ts firstTryGraceRunId): one
+  // more try the day AFTER it failed, not in two weeks. Not the same day -
+  // that day's later passes would only re-run into whatever just failed.
+  if ((await firstTryGraceRunIdFor(project.id)) !== last.id) return;
+  const tomorrow = new Date(utcDay(new Date(last.created_at)).getTime() + DAY_MS);
+  if (Date.parse(project.next_article_at) <= tomorrow.getTime()) return;
+  await setNextArticleAt(project.id, tomorrow);
+  project.next_article_at = tomorrow.toISOString();
 }
 
 /**

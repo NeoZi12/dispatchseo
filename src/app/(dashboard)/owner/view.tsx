@@ -216,6 +216,7 @@ function PlanRow({ x, now }: { x: Customer; now: number }) {
       </td>
       <td className="px-3 py-3">
         <ModeTag x={x} />
+        <StallLine x={x} now={now} />
       </td>
       <td className="max-w-[13rem] px-3 py-3">
         <NextArticleCell x={x} now={now} />
@@ -374,7 +375,7 @@ function untilWords(day: string, now: number): string {
 function noNextWord(x: Customer): string {
   if (!x.sites.length) return "-";
   if (x.sites.every((s) => s.mode === "agent")) return "their agent";
-  if (x.sites.every((s) => s.mode === "setup")) return "none: setup unfinished";
+  if (x.sites.every((s) => s.mode === "setup")) return "none yet";
   if (x.sites.some((s) => s.mode === "blocked") && x.sites.every((s) => s.mode !== "autopilot" && s.mode !== "manual")) return "none: wrong repo";
   if (x.sites.every((s) => s.mode === "paused" || s.mode === "agent")) return "paused";
   return "-";
@@ -396,11 +397,33 @@ function NextArticleCell({ x, now }: { x: Customer; now: number }) {
   );
 }
 
+/** Where a customer with no published article stopped (owner-stall.ts):
+ *  the step, its one-line detail, and how long ago. Amber when it is their
+ *  move, muted when it is ours. */
+function StallLine({ x, now }: { x: Customer; now: number }) {
+  const st = x.stall;
+  if (!st) return null;
+  const title = [st.step, st.detail, x.sites.length > 1 ? st.domain : null, st.waitingOn === "us" ? "waiting on us" : "waiting on them"].filter(Boolean).join(" · ");
+  return (
+    <span className="mt-1 block max-w-[15rem] text-[11.5px] leading-snug" title={title}>
+      <span className={cx("font-medium", st.waitingOn === "them" ? "text-warn" : "text-ink-muted")}>{st.step}</span>
+      {st.since ? <span className="font-mono tabular-nums text-ink-faint"> · {ago(st.since, now)}</span> : null}
+      {st.detail ? <span className="block truncate text-ink-faint">{st.detail}</span> : null}
+    </span>
+  );
+}
+
 /** Phone cards: the next article and the two last visits, two short lines. */
 function MobileExtras({ x, now }: { x: Customer; now: number }) {
   const n = x.nextArticle;
   return (
     <div className="mt-3 space-y-1 text-[12px] text-ink-faint">
+      {x.stall ? (
+        <p className="truncate">
+          Stopped at: <span className={x.stall.waitingOn === "them" ? "text-warn" : "text-ink-muted"}>{x.stall.step}</span>
+          {x.stall.detail ? ` · ${x.stall.detail}` : ""}
+        </p>
+      ) : null}
       <p className="truncate">
         Next article:{" "}
         {n ? (
@@ -516,6 +539,7 @@ function CustomerRows({ rows, now, range }: { rows: Customer[]; now: number; ran
                 </td>
                 <td className="px-3 py-3">
                   <ModeTag x={x} />
+                  <StallLine x={x} now={now} />
                 </td>
                 <td className="max-w-[13rem] px-3 py-3">
                   <NextArticleCell x={x} now={now} />

@@ -22,6 +22,7 @@ import { clientIp } from "@/lib/login-lockout";
 import { chooseGithubRepo } from "@/app/actions";
 import { getProjectBySlug } from "@/lib/projects";
 import { setPublishMode } from "@/lib/article-review";
+import { recordFreePlanChosen } from "@/lib/owner-stall";
 import {
   createHostedProjectForUser,
   DEVICE_COOKIE,
@@ -196,6 +197,10 @@ export async function createSite(): Promise<{ ok: true } | { error: string }> {
 export async function chooseFreePlan(): Promise<{ ok: true } | { error: string }> {
   if (!freeSignupsOpen()) return { error: "The free plan isn't open yet." };
   await writePlanPick({ tier: "free" });
+  // The pick lives in a cookie; /owner reads this to tell "stopped at the
+  // plan step" from "picked free, stopped at the next question".
+  const user = await currentUser();
+  if (user) await recordFreePlanChosen(user.id);
   revalidatePath("/onboarding");
   return { ok: true };
 }

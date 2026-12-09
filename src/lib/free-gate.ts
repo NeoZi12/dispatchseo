@@ -120,6 +120,7 @@ export async function claimFreeLaunch(input: FreeLaunchInput): Promise<FreeLaunc
     const ipKey = input.ip ? keyOf("ip", input.ip) : null;
 
     const unique = keys.map((k) => k.key);
+    await releaseUnlaunchedClaims(ipKey ? [...unique, ipKey] : unique, input.ownerId);
     const { data: held, error } = await db().from("free_claims").select("kind, key, owner_user_id").in("key", unique).neq("kind", "ip");
     if (error) throw new Error(error.message);
     const other = (held ?? []).find((r) => (r as { owner_user_id: string }).owner_user_id !== input.ownerId) as { kind: FreeKind } | undefined;
@@ -142,6 +143,12 @@ export async function claimFreeLaunch(input: FreeLaunchInput): Promise<FreeLaunc
     // Remember. A unique-key race lost to another owner between the read and
     // here is a block, same as the read finding it.
     const mine = new Set(((held ?? []) as { key: string }[]).map((r) => r.key));
+    // Rows this owner already holds move to the site launching now, so they
+    // never sit under a site of theirs that was refused (releaseUnlaunchedClaims).
+    if (mine.size) {
+      const { error: moveErr } = await db().from("free_claims").update({ project_id: input.projectId }).eq("owner_user_id", input.ownerId).in("key", [...mine]).neq("kind", "ip");
+      if (moveErr) throw new Error(moveErr.message);
+    }
     const rows = keys
       .filter((k) => !mine.has(k.key))
       .map((k) => ({ kind: k.kind, key: k.key, owner_user_id: input.ownerId, project_id: input.projectId }));
@@ -154,7 +161,18 @@ export async function claimFreeLaunch(input: FreeLaunchInput): Promise<FreeLaunc
       }
     }
     if (ipKey) {
-      await db().from("free_claims").insert({ kind: "ip", key: ipKey, owner_user_id: input.ownerId, project_id: input.projectId });
+      // One row per network per owner is all the window check reads; a row
+      // per page load (tikariymachupicchu reloaded into 14) told it nothing.
+      const since = new Date(Date.now() - IP_WINDOW_DAYS * 86_400_000).toISOString();
+      const { data: seen } = await db()
+        .from("free_claims")
+        .select("id")
+        .eq("kind", "ip")
+        .eq("key", ipKey)
+        .eq("owner_user_id", input.ownerId)
+        .gte("created_at", since)
+        .limit(1);
+      if (!seen?.length) await db().from("free_claims").insert({ kind: "ip", key: ipKey, owner_user_id: input.ownerId, project_id: input.projectId });
     }
     await touchOwnerActivity(input.ownerId, true);
     return { ok: true };
@@ -162,6 +180,43 @@ export async function claimFreeLaunch(input: FreeLaunchInput): Promise<FreeLaunc
     console.warn(`[free-gate] launch check for ${input.ownerId} failed closed: ${e instanceof Error ? e.message : String(e)}`);
     return { ok: false, reason: "error" };
   }
+}
+
+/** A claim is spent by a LAUNCH, not by reaching the gate. Claims another
+ *  owner holds for a site that still exists and never launched (refused at
+ *  setup's last step, or left there) are let go, so they can't keep that
+ *  person's next, working site off the free plan. A site that DID launch,
+ *  or was deleted (no way to tell whether it launched), keeps its claims:
+ *  that is the abuse wall. Throws on a read error, which the caller turns
+ *  into a refusal (fail closed). */
+async function releaseUnlaunchedClaims(keys: string[], ownerId: string): Promise<void> {
+  // Older than a launch takes: between another owner's claim and their stamp
+  // (onboarding/page.tsx) their site is "unlaunched" for a moment, and a
+  // release in that gap would strip a launch in progress of its claim.
+  const settled = new Date(Date.now() - 15 * 60_000).toISOString();
+  const { data: held, error } = await db().from("free_claims").select("project_id, owner_user_id").in("key", keys).neq("owner_user_id", ownerId).lt("created_at", settled);
+  if (error) throw new Error(error.message);
+  const rows = (held ?? []) as { project_id: string | null; owner_user_id: string }[];
+  const ids = [...new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id)))];
+  if (!ids.length) return;
+  const { data: sites, error: siteErr } = await db().from("projects").select("id, owner_user_id").in("id", ids).is("setup_connected_at", null);
+  if (siteErr) throw new Error(siteErr.message);
+  const candidates = (sites ?? []) as { id: string; owner_user_id: string | null }[];
+  if (!candidates.length) return;
+  // An owner with ANY launched site keeps every claim: a relaunch never
+  // re-files rows they already hold, so their live site's claims can sit
+  // under the refused one.
+  const owners = [...new Set(candidates.map((c) => c.owner_user_id).filter((o): o is string => Boolean(o)))];
+  const { data: launched, error: launchErr } = owners.length
+    ? await db().from("projects").select("owner_user_id").in("owner_user_id", owners).not("setup_connected_at", "is", null)
+    : { data: [], error: null };
+  if (launchErr) throw new Error(launchErr.message);
+  const live = new Set(((launched ?? []) as { owner_user_id: string }[]).map((r) => r.owner_user_id));
+  const stale = candidates.filter((c) => !c.owner_user_id || !live.has(c.owner_user_id)).map((c) => c.id);
+  if (!stale.length) return;
+  const { error: delErr } = await db().from("free_claims").delete().in("project_id", stale);
+  if (delErr) throw new Error(delErr.message);
+  console.info(`[free-gate] released the free claims of ${stale.length} site(s) that never launched`);
 }
 
 // ---- the engine's questions -------------------------------------------------

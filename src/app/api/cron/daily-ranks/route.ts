@@ -373,6 +373,9 @@ async function runProject(project: Project): Promise<Record<string, unknown>> {
 async function queueCrawlIfStale(project: Project): Promise<Record<string, unknown>> {
   // Nothing to read. Not an error: a project can exist before its domain does.
   if (!project.domain) return { skipped: "no domain yet" };
+  // A cloud site still in setup (or refused at its last step) is not read:
+  // same rule as the autopilot scheduler.
+  if (isCloudMode() && project.setup_connected_at === null) return { skipped: "setup incomplete: the owner hasn't finished setup" };
 
   // Skip only a project that genuinely publishes nowhere: target github with
   // no repo connected. WordPress and manual both count - a manual-target
