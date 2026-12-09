@@ -419,6 +419,8 @@ export async function editArticle(project: Project, draftId: string, input: Edit
     const saved = await claim(row, now, { title, meta_description: finished.excerpt, markdown, rendered_html: finished.html + schemaScript(finished.schema) });
     if (!saved) return STALE;
     await pageTitle();
+    // A blog kept as files in the site's repo gets the edited page there.
+    await (await import("@/lib/static-blog")).queueStaticBlogSync(project, `edited ${row.slug}`).catch(() => undefined);
     return { ok: true, message: "Saved. The live page shows the change within a few minutes." };
   }
 
@@ -599,6 +601,7 @@ export async function removeArticle(project: Project, draftId: string): Promise<
     // The status flip IS the removal: the routes select status = published.
     if (!(await claim(row, now, { status: "removed" }))) return STALE;
     await afterRemoval(project, row);
+    await (await import("@/lib/static-blog")).queueStaticBlogSync(project, `removed ${row.slug}`).catch(() => undefined);
     return { ok: true, message: "Removed. The page leaves your blog within a few minutes, and Google is told it's gone." };
   }
 

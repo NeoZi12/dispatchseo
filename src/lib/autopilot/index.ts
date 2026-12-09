@@ -132,6 +132,14 @@ export async function runAutopilotPass(project: Project, now = new Date(), opts:
   // The hosted blog's forwarding rule, re-checked weekly (hosted-rewrite.ts):
   // a rule the owner removed must not keep reading as live forever. Never
   // fatal - a probe that throws leaves the stamp as it was.
+  // A hosted site still on "manual" is planned again (folder pages where no
+  // forwarding works), and a blog kept as files in the repo is synced:
+  // static-blog.ts. Before the re-probe below, which can clear a working
+  // site's stamp on one slow answer. Never fatal.
+  await import("@/lib/static-blog")
+    .then((m) => m.healHostedPublishing(project))
+    .then((r) => { if (r) console.log(`[autopilot] ${project.slug}: publishing: ${r}`); })
+    .catch((e) => console.warn(`[autopilot] ${project.slug}: publishing check failed: ${e instanceof Error ? e.message : String(e)}`));
   await reprobeRewriteWeekly(project, now).catch(() => null);
 
   const researched = Boolean(research && !("skipped" in research));

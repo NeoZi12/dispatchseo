@@ -19,7 +19,9 @@ export type SiteVerdict =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "ok"; framework: string | null; host: string | null; hasBlog: boolean }
-  | { kind: "refused"; platform: string }
+  /** `final`: no "wrong guess" button (a WordPress site served by its own
+   *  PHP host is not a repo, whatever the owner believes). */
+  | { kind: "refused"; platform: string; final?: boolean }
   | { kind: "unknown" };
 
 // The host in whatever the customer has typed so far, once it looks like a
@@ -143,7 +145,7 @@ export function AddressScene({
             <div className={cx("rounded-2xl border border-warn/30 bg-warn-soft px-4 py-3 text-[14.5px] leading-relaxed text-ink", s.pop)}>
               <p className="font-medium">This looks like a {verdict.platform} site.</p>
               <p className="mt-1 text-ink-muted">We write for sites built from code on GitHub, so we can&apos;t add articles to {verdict.platform} yet. Sorry - we&apos;d rather tell you now than after you&apos;ve paid.</p>
-              {onOverride ? (
+              {onOverride && !verdict.final ? (
                 <button
                   type="button"
                   onClick={onOverride}

@@ -5,11 +5,12 @@ import { tokenForRef } from "@/lib/github";
 import { githubApi } from "@/lib/repo-publish";
 import { CLEAN } from "@/lib/pr-landing";
 import { backendBaseUrl } from "@/lib/pipeline-pack";
-import { HOSTED_HEADER, HOSTED_PATHS, hostedBase, hostedPath, siteOrigin } from "@/lib/hosted-blog";
+import { HOSTED_HEADER, HOSTED_PATHS, hostedBase, hostedPath, siteOrigin, staticPages } from "@/lib/hosted-blog";
 import { readSiteTheme } from "@/lib/hosted-theme";
 import { fetchProjectUrl } from "@/lib/url-guard";
 import { isCloudMode } from "@/lib/cloud";
-import { enqueue } from "@/lib/jobs";
+import { enqueue, MAX_ATTEMPTS } from "@/lib/jobs";
+import { ourPage, staticPathTaken, staticSiteRoot } from "@/lib/static-blog";
 import { randomBytes } from "node:crypto";
 
 // Making a site's /blog point at the hosted blog: the one line in the
@@ -104,6 +105,9 @@ export type PlanFile = { path: string; content: string | null };
 
 export type RewritePlan =
   | { kind: "vercel" | "netlify" | "next-proxy" | "next-config" | "next-remove-blog" | "tanstack" | "lovable"; files: PlanFile[] }
+  /** No rule at all: the blog's pages are committed to the repo as files
+   *  (static-blog.ts renders them; `files` is empty here). */
+  | { kind: "static"; files: PlanFile[]; dir: string }
   | { kind: "manual"; why?: ManualWhy };
 
 /** Why no rule could be written, where the reason changes what happens next:
@@ -402,6 +406,9 @@ export type RepoFiles = {
    *  plan, read and recognised by its first comment): planning the same path
    *  again must not find it "taken" by its own file. */
   ownRoutes?: string[];
+  /** Public paths ("blog") whose folder-page index.html in the repo is one
+   *  of ours (static-blog.ts): only then may that folder be written again. */
+  ownStatic?: string[];
 };
 
 /** Decide the files from the repo's listing (relative to the deployed app). */
@@ -437,6 +444,19 @@ export function planRewrite(paths: string[], existing: RepoFiles, backend: strin
     return { kind: "netlify", files: [{ path: file, content: withNetlifyRedirects(existing.redirects, backend, slug, path) }] };
   }
   const dest = rewriteDestination(backend, slug);
+  // The last resort before "manual": the blog as files the host serves as
+  // they are (static-blog.ts), for a site with no server and no rule to
+  // forward from. Only where the host's folder is known and the address is
+  // free in the repo.
+  const staticPlan = (): RewritePlan | null => {
+    if (avoid.has("static")) return null;
+    // Never on Lovable's hosting: nothing pushed there goes live until the
+    // owner presses Publish, and every new article would need another one.
+    if (lovableProject(paths, existing.packageJson) !== null && host !== "vercel" && host !== "netlify") return null;
+    const dir = staticSiteRoot(paths, existing.packageJson, existing.nextConfig?.content ?? null);
+    if (dir === null || staticPathTaken(paths, dir, path, Boolean(existing.ownStatic?.includes(path)))) return null;
+    return { kind: "static", files: [], dir };
+  };
   const vercelPlan = (): RewritePlan | null => {
     if (avoid.has("vercel")) return null;
     const content = withVercelRewrites(existing.vercelJson, backend, slug, path);
@@ -458,7 +478,7 @@ export function planRewrite(paths: string[], existing: RepoFiles, backend: strin
     // or rewrites with it at build time, so adding either would fail every
     // deploy of the owner's site from then on. The owner adds the rule on
     // their host instead.
-    if (/\boutput\s*:\s*["'`]export["'`]/.test(existing.nextConfig?.content ?? "")) return { kind: "manual" };
+    if (/\boutput\s*:\s*["'`]export["'`]/.test(existing.nextConfig?.content ?? "")) return staticPlan() ?? { kind: "manual" };
     if (!nextProxyFile(paths) && !avoid.has("next-proxy")) {
       const src = !paths.some((p) => /^(app|pages)\//.test(p)) && paths.some((p) => /^src\/(app|pages)\//.test(p));
       const ts = has("tsconfig.json");
@@ -511,6 +531,11 @@ export function planRewrite(paths: string[], existing: RepoFiles, backend: strin
   const severalApps = paths.some((p) => /^(apps|packages)\//.test(p));
   if ((has("vercel.json") && host !== "other") || (host === "vercel" && !severalApps)) {
     const plan = vercelPlan();
+    if (plan) return plan;
+  }
+  // A TanStack Start app too old for a route file still runs on a server.
+  if (!why) {
+    const plan = staticPlan();
     if (plan) return plan;
   }
   return why ? { kind: "manual", why } : { kind: "manual" };
@@ -636,7 +661,7 @@ export async function switchToHostedBlog(project: Project, opts: { secondPath?: 
       // The state openRewritePr just stored, on the copy the merge reads:
       // without it the merge saw whatever the row held before (nothing, or
       // an older plan's kind) and judged the wrong kind of change.
-      updated.hosted_rewrite_state = `opened:${pr.kind}`;
+      updated.hosted_rewrite_state = `${pr.merged ? "merged" : "opened"}:${pr.kind}`;
       // openRewritePr moved it to a second path (the app's own /blog page).
       if (pr.path !== hostedPath(updated)) updated.hosted_path = pr.path;
     }
@@ -698,6 +723,8 @@ export async function servesOwnBlog(project: Project): Promise<boolean> {
     return probe.status === 404 || probe.status === 410 || probe.status === 200;
   }
   const body = await res.text().catch(() => "");
+  // Our own folder pages (static-blog.ts) answer without the header.
+  if (ourPage(body)) return false;
   const probe = await fetchProjectUrl(probeUrl, project.domain, init);
   if (probe && probe.status === 200) {
     const other = await probe.text().catch(() => "");
@@ -729,6 +756,7 @@ async function pathFree(project: Project, path: string): Promise<boolean> {
   if (res.status === 404 || res.status === 410) return true;
   if (res.status !== 200) return false;
   const body = await res.text().catch(() => "");
+  if (ourPage(body)) return true;
   const probe = await fetchProjectUrl(`${origin}/dispatchseo-probe-${randomBytes(6).toString("hex")}`, project.domain, init);
   if (!probe || probe.status !== 200) return false;
   const other = await probe.text().catch(() => "");
@@ -833,7 +861,18 @@ export async function planRepoRewrite(project: Project, key: string, opts: PlanO
     for (const candidate of appPaths.filter((p) => new RegExp(`^(src|app)/routes/(${HOSTED_PATHS.join("|")})/\\$\\.(ts|js)$`).test(p))) {
       if ((await read(candidate))?.includes("// Added by DispatchSEO:")) ownRoutes.push(candidate);
     }
+    // Folder pages already in the repo, and whether they are ours: read by
+    // content, never by shape (an owner's blog/index.html has our shape).
+    const ownStatic: string[] = [];
+    const sdir = staticSiteRoot(appPaths, await read("package.json"), nextConfigText);
+    if (sdir !== null) {
+      for (const p of HOSTED_PATHS) {
+        const idx = `${sdir}${p}/index.html`;
+        if (appPaths.includes(idx) && ourPage((await read(idx)) ?? "")) ownStatic.push(p);
+      }
+    }
     files = {
+      ownStatic,
       vercelJson: await read("vercel.json"),
       redirects: (await read("public/_redirects")) ?? (await read("_redirects")),
       nextConfig: nextConfigPath && nextConfigText ? { path: nextConfigPath, content: nextConfigText } : null,
@@ -860,7 +899,8 @@ export async function planRepoRewrite(project: Project, key: string, opts: PlanO
   // A route file is only ever added on a full reading of the repo: on a
   // listing GitHub cut short, "no page at this path" is not known, and the
   // pull request could replace a route file of the owner's.
-  if ((planned.kind === "tanstack" || planned.kind === "lovable") && !treeOk) planned = { kind: "manual" };
+  // Folder pages too: "the address is free in the repo" needs the whole list.
+  if ((planned.kind === "tanstack" || planned.kind === "lovable" || planned.kind === "static") && !treeOk) planned = { kind: "manual" };
   return { token, repo, baseBranch, headSha, baseTree, prefix, appPaths, ambiguous: app.ambiguous, host, files, plan: planned, path, treeOk, readFailed };
 }
 
@@ -875,6 +915,26 @@ export async function openRewritePr(project: Project, opts: PlanOptions = {}): P
   if (planned.kind === "manual") {
     await db().from("projects").update({ hosted_rewrite_pr_url: "manual", hosted_rewrite_state: "manual" }).eq("id", project.id);
     return null;
+  }
+  if (planned.kind === "static") {
+    // The blog's pages themselves, on the same branch a rule would use, so
+    // mergeRewritePr merges it the same way. Already in the repo (an
+    // earlier run merged them): nothing to open.
+    const { moveToFolderAddresses, syncStaticBlog } = await import("@/lib/static-blog");
+    const staged = { ...project, hosted_rewrite_state: "opened:static" };
+    const synced = await syncStaticBlog(staged);
+    if (synced.result === "skipped") return null;
+    if (synced.result === "same") {
+      // A link for the dashboard, never a pull request number: nothing is
+      // left to merge (mergeRewritePr returns at once on "merged").
+      const url = project.hosted_rewrite_pr_url?.startsWith("http") ? project.hosted_rewrite_pr_url : `https://github.com/${project.github_repo}`;
+      await db().from("projects").update({ hosted_rewrite_pr_url: url, hosted_rewrite_state: "merged:static" }).eq("id", project.id);
+      await moveToFolderAddresses(project).catch(() => undefined);
+      return { url, merged: true, kind: "static", path: planning.path };
+    }
+    await db().from("projects").update({ hosted_rewrite_pr_url: synced.url, hosted_rewrite_state: "opened:static" }).eq("id", project.id);
+    await moveToFolderAddresses(project).catch(() => undefined);
+    return { url: synced.url, merged: false, kind: "static", path: planning.path };
   }
   const plan = planned;
   // The plan moved to a second path (the app has its own page at /blog):
@@ -937,14 +997,14 @@ const REMOVES_MARK = "(removes the empty template blog)";
 /** PLAN_WORDS for the public path the rule listens on: "/blog" in the
  *  stored wording becomes "/articles" for a second-path site. The title's
  *  REMOVES_MARK only ever exists on the /blog wording. */
-function planWords(kind: Exclude<RewritePlan["kind"], "manual">, path: string): { title: string; commit: string; body: string } {
+function planWords(kind: Exclude<RewritePlan["kind"], "manual" | "static">, path: string): { title: string; commit: string; body: string } {
   const w = PLAN_WORDS[kind];
   if (path === "blog") return w;
   const swap = (t: string) => t.replace(/\/blog\b/g, `/${path}`);
   return { title: swap(w.title), commit: swap(w.commit), body: swap(w.body) };
 }
 
-const PLAN_WORDS: Record<Exclude<RewritePlan["kind"], "manual">, { title: string; commit: string; body: string }> = {
+const PLAN_WORDS: Record<Exclude<RewritePlan["kind"], "manual" | "static">, { title: string; commit: string; body: string }> = {
   vercel: {
     title: "Forward /blog to your hosted blog",
     commit: "One rewrite in vercel.json: your site's /blog is served by DispatchSEO under your own domain.",
@@ -1070,7 +1130,8 @@ async function mergeRewritePrNow(project: Project, prUrl: string): Promise<void>
     if (again.status === 200 && (again.json?.head as { sha?: string } | undefined)?.sha === head.sha) mergeable = again.json?.mergeable_state;
   }
   const kind = forwardingKind(project.hosted_rewrite_state) ?? "";
-  const hostRuleOnly = kind === "vercel" || kind === "netlify";
+  // Folder pages are plain files the host copies as they are.
+  const hostRuleOnly = kind === "vercel" || kind === "netlify" || kind === "static";
   if (!hostRuleOnly && !CLEAN.has(String(mergeable ?? "unknown"))) {
     const openedAt = Date.parse(String(state.json.created_at ?? ""));
     const ageMs = Number.isFinite(openedAt) ? Date.now() - openedAt : Number.POSITIVE_INFINITY;
@@ -1131,7 +1192,7 @@ export async function replanForwarding(project: Project): Promise<boolean> {
   const pr = await openRewritePr(project, { blogEmpty: true, host, avoid: ["vercel", "netlify", "next-remove-blog"] });
   if (!pr) return false;
   if (project.auto_merge) {
-    await mergeRewritePr({ ...project, hosted_rewrite_pr_url: pr.url, hosted_rewrite_state: `opened:${pr.kind}` }, pr.url).catch((e) => console.warn("[hosted] re-planned PR not merged:", e instanceof Error ? e.message : e));
+    await mergeRewritePr({ ...project, hosted_rewrite_pr_url: pr.url, hosted_rewrite_state: `${pr.merged ? "merged" : "opened"}:${pr.kind}` }, pr.url).catch((e) => console.warn("[hosted] re-planned PR not merged:", e instanceof Error ? e.message : e));
   }
   return true;
 }
@@ -1140,6 +1201,23 @@ export async function replanForwarding(project: Project): Promise<boolean> {
  *  answer from us (job-handlers/hosted-live.ts). Keyed per project and
  *  start, so a second call while a chain runs is a no-op. */
 export async function startHostedLiveWatch(projectId: string): Promise<void> {
+  // The key below only dedupes while chain 0's first job is unfinished, so
+  // each launch retry five minutes apart started its own 24-hour chain:
+  // englishnumbers ran five side by side, 760 probes of one address. A
+  // chain still running (any pass of it) is enough. Best-effort read: on an
+  // error, start one as before. Only a job that can still run counts: a
+  // wedged row (attempts used up, never finished - jobs.ts) or one older
+  // than a chain's day would otherwise switch the watch off for good.
+  const { data: running } = await db()
+    .from("jobs")
+    .select("id")
+    .eq("project_id", projectId)
+    .eq("kind", "hosted-live")
+    .is("finished_at", null)
+    .lt("attempts", MAX_ATTEMPTS)
+    .gte("created_at", new Date(Date.now() - 24 * 3_600_000).toISOString())
+    .limit(1);
+  if (running && running.length > 0) return;
   const since = new Date().toISOString();
   await enqueue({ projectId, kind: "hosted-live", payload: { since, n: 0 }, idempotencyKey: `hosted-live:${projectId}:0` });
 }
@@ -1147,8 +1225,11 @@ export async function startHostedLiveWatch(projectId: string): Promise<void> {
 /** Does the site's own /blog answer with our marker yet? Stamps the time
  *  when it does. Cheap and bounded; called from the settings screen. */
 export async function checkRewriteLive(project: Project): Promise<boolean> {
-  const res = await fetchProjectUrl(hostedBase(project), project.domain, { timeoutMs: 5_000, userAgent: "DispatchSEO-Check/1.0" });
-  const live = res?.headers.get(HOSTED_HEADER) === "1";
+  // Folder pages come from the site's own host, without our header: the
+  // page's own generator line says it is ours (static-blog.ts).
+  const pages = staticPages(project);
+  const res = await fetchProjectUrl(pages ? `${hostedBase(project)}/` : hostedBase(project), project.domain, { timeoutMs: 5_000, userAgent: "DispatchSEO-Check/1.0" });
+  const live = res?.headers.get(HOSTED_HEADER) === "1" || (pages && res?.status === 200 && ourPage(await res.text().catch(() => "")));
   if (!live) return false;
   const now = new Date().toISOString();
   if (!lovablePublishPending(project)) {

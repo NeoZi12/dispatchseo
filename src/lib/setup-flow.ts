@@ -467,7 +467,12 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
       ok: v.ok,
       at: Date.now(),
     };
-    if (!v.ok) return { verdict: { kind: "refused", platform: labelFor(result.platform) }, site };
+    // WordPress rendered by its own host (two independent signals, see
+    // site-platform.ts) is final: "my code is on GitHub" let two of them
+    // through to a refusal after sign-up (tikariymachupicchu.com and
+    // evnmovies.my.id, 2026-12). On a host that only serves repo deploys it
+    // can be a static export, so the owner's word still counts there.
+    if (!v.ok) return { verdict: { kind: "refused", platform: labelFor(result.platform), ...(wordpressFinal(site) ? { final: true } : {}) }, site };
     // No framework named and no repo-only host: nothing proves it. A host
     // that only serves deploys from a repo is a fit even when the homepage
     // told us nothing (a bot wall, an error page).
@@ -498,6 +503,11 @@ function isGithubPagesHost(domain: string, host: string | null): boolean {
   return /\.github\.io$/i.test(domain) || host === "GitHub Pages";
 }
 
+/** A WordPress site served by its own (PHP) host: refused with no way past. */
+export function wordpressFinal(site: Pick<SetupSite, "platform" | "host">): boolean {
+  return site.platform === "wordpress" && !isCodeHost(site.host);
+}
+
 /** Hosts that only serve what a repo deployed. Cloudflare and AWS are not
  *  here: they front anything, builders included. */
 const CODE_HOSTS = new Set(["Vercel", "Netlify", "GitHub Pages", "Fly.io", "Render", "Railway"]);
@@ -514,7 +524,7 @@ export function isCodeHost(host: string | null): boolean {
 export async function overrideSetupSite(rawDomain: string): Promise<SetupSite | null> {
   const site = await readSetupSite();
   const domain = cleanDomain(rawDomain);
-  if (!site || site.taken || site.noPage || site.domain !== domain) return null;
+  if (!site || site.taken || site.noPage || site.domain !== domain || wordpressFinal(site)) return null;
   const next: SetupSite = { ...site, ok: true, override: true, at: Date.now() };
   return (await writeSetupSite(next)) ? next : null;
 }

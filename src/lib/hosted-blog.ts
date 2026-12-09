@@ -120,8 +120,23 @@ export function reachableArticleUrl(
   }
 }
 
-export function hostedArticleUrl(project: Pick<Project, "domain"> & { hosted_origin?: string | null; hosted_path?: string | null }, slug: string): string {
-  return `${hostedBase(project)}/${encodeURIComponent(slug)}`;
+/** The blog is pages committed to the site's repo (static-blog.ts), not
+ *  forwarded to us. Each page is a folder's index.html there, which every
+ *  static host serves at the address WITH a trailing slash (Cloudflare and
+ *  GitHub Pages redirect the bare one to it), so those addresses end in "/". */
+export function staticPages(project: { hosted_rewrite_state?: string | null }): boolean {
+  return /^(opened|merged|live|merge-failed):static(:|$)/.test(project.hosted_rewrite_state ?? "");
+}
+
+type Addressed = Pick<Project, "domain"> & { hosted_origin?: string | null; hosted_path?: string | null; hosted_rewrite_state?: string | null };
+
+/** The blog's index page: hostedBase, with the folder pages' slash. */
+export function hostedIndexUrl(project: Addressed): string {
+  return `${hostedBase(project)}${staticPages(project) ? "/" : ""}`;
+}
+
+export function hostedArticleUrl(project: Addressed, slug: string): string {
+  return `${hostedBase(project)}/${encodeURIComponent(slug)}${staticPages(project) ? "/" : ""}`;
 }
 
 /** The project a hosted request is for, looked up by its random hosted key
@@ -374,7 +389,7 @@ footer a{color:var(--muted);text-decoration:none}footer a:hover{color:var(--ink)
  *  bottom the last one wins. No dependencies, degrades to plain anchors. */
 const PAGE_JS = `(function(){var c=document.querySelector("img.cover");if(c){c.addEventListener("error",function(){c.remove()})}var links=[].slice.call(document.querySelectorAll('.toc a[href^="#"]'));if(!links.length||!('IntersectionObserver' in window))return;var els=links.map(function(a){return document.getElementById(a.getAttribute('href').slice(1))}).filter(Boolean);function set(id){links.forEach(function(a){if(a.getAttribute('href')==='#'+id)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')})}var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++){if(es[i].isIntersecting){set(es[i].target.id);break}}},{rootMargin:'-96px 0px -70% 0px',threshold:0});els.forEach(function(e){io.observe(e)});window.addEventListener('scroll',function(){if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4)set(els[els.length-1].id)},{passive:true});if(els[0])set(els[0].id)})();`;
 
-type Site = { name: string; tagline: string; short: string; categories: string[]; origin: string; /** origin + the public path (hostedBase) */ base: string; /** the nav label for that path */ label: string; theme: HostedTheme; ctaUrl: string; ctaLabel: string; lang: string; credit: boolean; /** The article the page shows, for the credit's ref (none on the index). */ articleId?: string };
+type Site = { name: string; tagline: string; short: string; categories: string[]; origin: string; /** origin + the public path (hostedBase) */ base: string; /** the index page's address (hostedIndexUrl) */ index: string; /** the nav label for that path */ label: string; theme: HostedTheme; ctaUrl: string; ctaLabel: string; lang: string; credit: boolean; /** The article the page shows, for the credit's ref (none on the index). */ articleId?: string };
 
 async function siteOf(project: Project): Promise<Site> {
   const [{ profile }, plan] = await Promise.all([loadSiteProfile(project), projectPlan(project.id).catch(() => null)]);
@@ -392,6 +407,7 @@ async function siteOf(project: Project): Promise<Site> {
     categories: Array.isArray(profile.categories) ? profile.categories : [],
     origin,
     base: hostedBase(project),
+    index: hostedIndexUrl(project),
     label: labelFor(hostedPath(project), project.language_code || "en"),
     theme: normalizeTheme(project.hosted_theme),
     ctaUrl: project.hosted_cta_url || origin,
@@ -428,7 +444,7 @@ ${opts.head ?? ""}
 <style>${palette(site.theme)}${CSS}</style>
 </head>
 <body>
-<header class="mast"><div class="mast-in"><a class="brand" href="${esc(site.origin)}">${logo}${esc(site.name)}</a><nav><a href="${esc(site.base)}">${esc(site.label)}</a><a href="${esc(site.ctaUrl)}">${esc(site.ctaLabel)}</a></nav></div></header>
+<header class="mast"><div class="mast-in"><a class="brand" href="${esc(site.origin)}">${logo}${esc(site.name)}</a><nav><a href="${esc(site.index)}">${esc(site.label)}</a><a href="${esc(site.ctaUrl)}">${esc(site.ctaLabel)}</a></nav></div></header>
 <main class="${opts.rail ? "rail" : ""}">
 ${opts.body}
 </main>
@@ -513,14 +529,14 @@ export async function renderHostedIndex(project: Project, posts: HostedPost[], p
   const pages = Math.max(1, Math.ceil(paging.total / INDEX_PAGE_SIZE));
   const pager =
     pages > 1
-      ? `<nav class="pager" aria-label="Pages">${paging.page > 1 ? `<a href="${esc(site.base)}${paging.page > 2 ? `?page=${paging.page - 1}` : ""}">←</a>` : "<span></span>"}<span>${paging.page} / ${pages}</span>${paging.page < pages ? `<a href="${esc(site.base)}?page=${paging.page + 1}">→</a>` : "<span></span>"}</nav>`
+      ? `<nav class="pager" aria-label="Pages">${paging.page > 1 ? `<a href="${esc(site.index)}${paging.page > 2 ? `?page=${paging.page - 1}` : ""}">←</a>` : "<span></span>"}<span>${paging.page} / ${pages}</span>${paging.page < pages ? `<a href="${esc(site.index)}?page=${paging.page + 1}">→</a>` : "<span></span>"}</nav>`
       : "";
   // The site's card (and, on the free plan, the credit under it) closes the
   // list at every width, like a short article. As "below" it was hidden from
   // 1024px up - that rule is for pages with a side rail, which carries the
   // card there - so on a desktop the list showed neither (2026-11-12).
   const body = `<section class="list"><h1>${esc(site.name)} ${esc(site.label)}</h1><p class="sub">${esc(site.tagline || site.short || site.name)}</p>${items || `<p class="sub">${esc(t.none)}</p>`}${pager}${promo(site, "end")}</section>`;
-  const canonical = `${site.base}${paging.page > 1 ? `?page=${paging.page}` : ""}`;
+  const canonical = `${site.index}${paging.page > 1 ? `?page=${paging.page}` : ""}`;
   return shell(site, { title: `${site.name} ${site.label}${paging.page > 1 ? ` · ${paging.page}` : ""}`, description: site.short || site.tagline || site.name, canonical, body });
 }
 
@@ -536,7 +552,7 @@ export async function renderHostedArticle(project: Project, post: HostedPost): P
   const canonical = hostedArticleUrl(project, post.slug);
   const t = stringsFor(site.lang);
   const arrow = dirFor(site.lang) === "rtl" ? "→" : "←";
-  const back = `<a class="back" href="${esc(site.base)}"><span aria-hidden="true">${arrow}</span> ${esc(t.allPosts)}</a>`;
+  const back = `<a class="back" href="${esc(site.index)}"><span aria-hidden="true">${arrow}</span> ${esc(t.allPosts)}</a>`;
   // The byline the owner set (Settings > Author). Shown only when a real
   // person is named - the structured data says Person in exactly that case
   // (job-handlers/finish.ts), and the page must not claim less or more than
@@ -565,7 +581,7 @@ ${rail ? `<aside class="rail"><div>${tocHtml(headings, "rail", t.onThisPage)}${p
 }
 
 export function renderHostedSitemap(project: Project, posts: HostedPost[]): string {
-  const urls = [`<url><loc>${esc(hostedBase(project))}</loc></url>`, ...posts.map((p) => `<url><loc>${esc(hostedArticleUrl(project, p.slug))}</loc><lastmod>${esc(postDate(p).slice(0, 10))}</lastmod></url>`)];
+  const urls = [`<url><loc>${esc(hostedIndexUrl(project))}</loc></url>`, ...posts.map((p) => `<url><loc>${esc(hostedArticleUrl(project, p.slug))}</loc><lastmod>${esc(postDate(p).slice(0, 10))}</lastmod></url>`)];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
@@ -575,7 +591,7 @@ export async function renderHostedFeed(project: Project, posts: HostedPost[]): P
     .slice(0, 30)
     .map((p) => `<item><title>${esc(p.title)}</title><link>${esc(hostedArticleUrl(project, p.slug))}</link><guid>${esc(hostedArticleUrl(project, p.slug))}</guid><pubDate>${new Date(postDate(p)).toUTCString()}</pubDate>${p.meta_description ? `<description>${esc(p.meta_description)}</description>` : ""}</item>`)
     .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${esc(site.name)} blog</title><link>${esc(site.base)}</link><description>${esc(site.short || site.tagline || site.name)}</description>\n${items}\n</channel></rss>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${esc(site.name)} blog</title><link>${esc(site.index)}</link><description>${esc(site.short || site.tagline || site.name)}</description>\n${items}\n</channel></rss>\n`;
 }
 
 /** The one inline script the pages carry, allowed by hash below. */

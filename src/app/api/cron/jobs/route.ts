@@ -73,6 +73,9 @@ const HANDLERS: Record<string, () => Promise<Handler>> = {
   autopilot: async () => (await import("@/lib/job-handlers/autopilot")).runAutopilotJob,
   // A batch-lane writer run waiting on Anthropic's Message Batches API (0075).
   "batch-poll": async () => (await import("@/lib/job-handlers/batch-poll")).runBatchPollJob,
+  // A hosted blog kept as files in the site's repo (src/lib/static-blog.ts):
+  // one pull request with the pages that changed, merged on Auto.
+  "blog-pages": async () => (await import("@/lib/static-blog")).runStaticBlogJob,
   crawl: async () => (await import("@/lib/job-handlers/crawl")).runCrawlJob,
   // A new hosted site right after setup: switch the blog on, confirm the
   // site with Google, and queue the first crawl (which chains research and

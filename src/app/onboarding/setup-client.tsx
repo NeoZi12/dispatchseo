@@ -80,6 +80,9 @@ export function SetupClient(props: {
   planMenu: PlanMenu | null;
   sentTo: string | null;
   repos: string[] | null;
+  /** Repositories another live site of theirs is built from: they must stay
+   *  ticked on GitHub's settings page. */
+  keepRepos?: string[];
   ghError: string | null;
   /** The list was narrowed to repositories the installer can push to. */
   reposVerified?: boolean;
@@ -547,6 +550,12 @@ export function SetupClient(props: {
           <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line-soft pt-5">
             <p className="text-[14px] text-ink-muted">
               {props.repos!.length > 0 ? "Not in the list? " : ""}Add it on GitHub, then come back to this tab.
+              {props.keepRepos && props.keepRepos.length > 0 ? (
+                <>
+                  {" "}
+                  Keep <span className="font-mono text-ink">{props.keepRepos.join(", ")}</span> ticked there too: your other site publishes through it.
+                </>
+              ) : null}
             </p>
             <button type="button" disabled={busy} onClick={openGithub} className={cx(BTN_SECONDARY, "px-4 py-2.5 text-[14px]")}>
               Open GitHub

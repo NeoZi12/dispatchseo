@@ -38,6 +38,7 @@ import { listInstallationRepos } from "@/lib/github-app";
 import { isActive, polarConfigured, priceLabel, productIdForTier, TIER_LIMITS } from "@/lib/billing";
 import { rebalanceOwnerShares } from "@/lib/site-shares";
 import { claimFreeLaunch, type FreeLaunchResult } from "@/lib/free-gate";
+import { recordSetupRefusal } from "@/lib/owner-stall";
 import { notifyOwnerOfFreeSignup } from "@/lib/signup-alert";
 import { clientIp } from "@/lib/login-lockout";
 import { DEVICE_COOKIE } from "@/lib/setup-flow";
@@ -305,15 +306,12 @@ async function cloudSetupFlow(params: OnboardingParams) {
   }
 
   if (s.stage === "done" && s.project) {
-    if (!s.project.setup_connected_at && !isActive(s.sub) && polarConfigured()) {
-      // A FREE site's launch is where our spending starts, so the free plan's
-      // abuse gate runs here, once, before the stamp (lib/free-gate.ts).
-      const blocked = await freeLaunchBlocked(s.user!.id, s.user!.email, s.project);
-      if (blocked) return <FreePlanUsed reason={blocked} domain={s.project.domain} />;
-    }
     if (!s.project.setup_connected_at && s.project.github_repo && /\.github\.io$/i.test(s.project.domain)) {
       const folder = await folderSiteFit(s.project.id);
-      if (folder.fit === "cant") return <SiteCantPublish address={folder.address} />;
+      if (folder.fit === "cant") {
+        await recordSetupRefusal(s.user!.id, s.project.id, "folder-site");
+        return <SiteCantPublish address={folder.address} />;
+      }
     }
     if (!s.project.setup_connected_at && s.project.github_repo) {
       // The repo must be the site's own code, or every article becomes a pull
@@ -324,6 +322,7 @@ async function cloudSetupFlow(params: OnboardingParams) {
       const check = full ? await checkRepoBuildsSite(full, { fresh: true }).catch(() => null) : null;
       if (check?.verdict === "mismatch" && full && !(await findSiteRepo(full))) {
         await db().from("projects").update({ github_repo: null }).eq("id", s.project.id).is("setup_connected_at", null);
+        await recordSetupRefusal(s.user!.id, s.project.id, "wrong-repo", check.repo);
         return <WrongRepo repo={check.repo} domain={s.project.domain} slug={s.project.slug} empty={Boolean(check.empty)} planStep={s.planStep} />;
       }
       // The repo is right, but can we put articles on the site by ourselves?
@@ -335,7 +334,21 @@ async function cloudSetupFlow(params: OnboardingParams) {
       const route = full ? await checkPublishRoute(full) : null;
       if (route?.fit === "cant") {
         console.info(`[onboarding] ${s.project.slug}: refused at setup, can't publish (${route.reason})`);
+        await recordSetupRefusal(s.user!.id, s.project.id, "cant-publish", route.reason);
         return <CantPublish domain={s.project.domain} reason={route.reason} planStep={s.planStep} />;
+      }
+    }
+    if (!s.project.setup_connected_at && !isActive(s.sub) && polarConfigured()) {
+      // A FREE site's launch is where our spending starts, so the free plan's
+      // abuse gate runs here, once, right before the stamp (lib/free-gate.ts).
+      // LAST, after every check that can refuse the site: the gate records
+      // the person's free claim, and a site refused afterwards used to keep
+      // it - so their next, working site read "free plan used" without ever
+      // getting an article (tikariymachupicchu -> faztseo, 2026-12-07).
+      const blocked = await freeLaunchBlocked(s.user!.id, s.user!.email, s.project);
+      if (blocked) {
+        await recordSetupRefusal(s.user!.id, s.project.id, "free-plan-used", blocked);
+        return <FreePlanUsed reason={blocked} domain={s.project.domain} />;
       }
     }
     if (!s.project.setup_connected_at) {
@@ -408,13 +421,27 @@ async function cloudSetupFlow(params: OnboardingParams) {
 
   let repos: string[] | null = null;
   let reposVerified = false;
+  // Repositories on this installation that a launched DispatchSEO site
+  // depends on, under this account or another one of the same person's.
+  // The "Open GitHub" trip from this screen lands on the installation's
+  // settings, where leaving only the new repository ticked takes the old
+  // one away from its site for good (englishnumbers.com, 2026-12-05: a
+  // second account, the first site's repository unticked, its launch dead).
+  let keepRepos: string[] = [];
   if (stage === "github" && s.project?.github_installation_id) {
     try {
       // Not the repositories this owner's other sites are built from: on a
       // shared installation the first site's repo is in the list (often the
       // only one), and picking it would send this site's articles there.
       const taken = new Set((await scopedProjects()).filter((p) => p.id !== s.project!.id && p.github_repo).map((p) => p.github_repo as string));
-      const covered = (await listInstallationRepos(s.project.github_installation_id)).map((r) => r.full_name).filter((r) => !taken.has(r));
+      const all = (await listInstallationRepos(s.project.github_installation_id)).map((r) => r.full_name);
+      // Live sites of any account (often the same person's other account).
+      const { data: live } = all.length
+        ? await db().from("projects").select("github_repo").in("github_repo", all).neq("id", s.project.id).not("setup_connected_at", "is", null)
+        : { data: [] };
+      keepRepos = [...new Set(((live ?? []) as { github_repo: string | null }[]).map((r) => r.github_repo).filter((r): r is string => Boolean(r)))];
+      for (const r of keepRepos) taken.add(r);
+      const covered = all.filter((r) => !taken.has(r));
       // Only the ones the person who attached the installation can push to
       // (github-installer.ts): the others could not be picked anyway, and
       // on an organization their names are not this person's to see.
@@ -422,6 +449,13 @@ async function cloudSetupFlow(params: OnboardingParams) {
       const usable = await reposSiteMayUse(s.project, covered);
       repos = usable.repos;
       reposVerified = usable.verified;
+      // Named only when this person can push to every one of them (checked
+      // with GitHub): on an organization's installation the others are not
+      // theirs to hear about. Not checkable just now = not named.
+      if (keepRepos.length) {
+        const mine = await reposSiteMayUse(s.project, keepRepos);
+        keepRepos = mine.verified ? mine.repos : [];
+      }
     } catch {
       repos = null;
     }
@@ -483,6 +517,7 @@ async function cloudSetupFlow(params: OnboardingParams) {
         planMenu={planMenu}
         sentTo={sent?.to ?? null}
         repos={repos}
+        keepRepos={keepRepos}
         reposVerified={reposVerified}
         ghAccounts={parseGhAccounts(params.accounts)}
         ghError={params.gh === "error" ? (cleanFlagText(params.msg) ?? GENERIC_GITHUB_FLAG) : null}

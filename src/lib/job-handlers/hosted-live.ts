@@ -3,6 +3,7 @@ import { enqueue, type Job } from "@/lib/jobs";
 import { getProjectById, publishTarget, type Project } from "@/lib/projects";
 import { checkRewriteLive, lovablePublishPending, mergeRewritePr, replanForwarding } from "@/lib/hosted-rewrite";
 import { notifyFirstArticleLive } from "@/lib/first-article-email";
+import { staticPages } from "@/lib/hosted-blog";
 
 // Watches a hosted site's own /blog until it answers from us (the marker
 // header), then sends the "your first article is live" email for the first
@@ -90,6 +91,13 @@ export async function runHostedLiveJob(job: Job): Promise<void> {
 
 /** The first published article of this site, if one is live on our side. */
 async function emailFirstPublished(project: Project): Promise<void> {
+  // Folder pages (static-blog.ts): the index answers before an article's
+  // own page is built, so the email waits on that page (checkPagesLive).
+  if (staticPages(project)) {
+    const { queueLiveCheck } = await import("@/lib/static-blog");
+    await queueLiveCheck(project.id);
+    return;
+  }
   const { data } = await db()
     .from("article_drafts")
     .select("id, title, published_url")

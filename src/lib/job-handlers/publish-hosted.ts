@@ -1,7 +1,7 @@
 import { submitHostedSitemap } from "@/lib/gsc-sitemaps";
 import { db } from "@/lib/db";
 import type { Project } from "@/lib/projects";
-import { hostedArticleUrl } from "@/lib/hosted-blog";
+import { hostedArticleUrl, staticPages } from "@/lib/hosted-blog";
 import { renderDraftForRoute } from "./finish";
 import { schemaScript } from "@/lib/article-render";
 import { dryDraftBlocked, parkDryDraft } from "./dry-guard";
@@ -11,6 +11,7 @@ import { warmScreenshotsLater } from "@/lib/page-screenshot";
 import { linkOlderHostedArticles } from "@/lib/backlinks";
 import { notifyFirstArticleLive } from "@/lib/first-article-email";
 import { checkRewriteLive, lovablePublishPending, startHostedLiveWatch } from "@/lib/hosted-rewrite";
+import { queueStaticBlogSync } from "@/lib/static-blog";
 
 // The hosted half of the publish job: the article is served by us under the
 // site's own /blog (src/lib/hosted-blog.ts), so "publishing" is a render for
@@ -99,7 +100,10 @@ export async function runHostedPublish(project: Project, draftId: string): Promi
   // us that link is dead, so the email waits for the forwarding: the
   // hosted-live chain sends it the pass it sees the marker (and asks the
   // owner for the rule after a day). Live already: send it now.
-  if (flipped?.length) {
+  // Folder pages (static-blog.ts): the index answers from the launch on,
+  // long before this article's page is built, so "live" is asked of the
+  // page itself after the merge, and the email goes out from there.
+  if (flipped?.length && !staticPages(project)) {
     // A Lovable site that turns out live on this very check gets its email
     // from the finishing pass checkRewriteLive queues (hosted-live.ts).
     const finishesItself = lovablePublishPending(project);
@@ -111,6 +115,9 @@ export async function runHostedPublish(project: Project, draftId: string): Promi
     (done) => { if (done.length) console.log(`[publish-hosted] ${project.slug}: linked from ${done.map((d) => `${d.sourceUrl} ("${d.anchor}")`).join(", ")}`); },
     (e) => console.warn(`[publish-hosted] ${project.slug}: older-article links skipped: ${e instanceof Error ? e.message : String(e)}`),
   );
+  // A blog kept as files in the site's repo gets the new page (and the
+  // older ones that now link to it) in one pull request (static-blog.ts).
+  if (flipped?.length) await queueStaticBlogSync(project, `published ${row.slug}`).catch((e) => console.warn(`[publish-hosted] ${project.slug}: blog pages not queued: ${e instanceof Error ? e.message : String(e)}`));
   // The dashboard's preview of it (page-screenshot.ts). If the blog isn't
   // reachable at this address yet, the dashboard takes it later.
   warmScreenshotsLater(project.id, [url], 1);
