@@ -51,7 +51,26 @@ export async function supabaseAuth() {
   });
 }
 
-export type CloudUser = { id: string; email: string | null };
+export type CloudUser = {
+  id: string;
+  email: string | null;
+  /** The person's own name, when their sign-in gave one (Google and GitHub
+   *  do; an email-and-password account has none). Shown beside Log out. */
+  name?: string | null;
+};
+
+/** The name in a session's user_metadata: Google and GitHub both send
+ *  full_name and name. The account holder can write this field themselves,
+ *  so it is a label to show them and nothing to decide by. */
+function nameOf(meta: unknown): string | null {
+  if (!meta || typeof meta !== "object") return null;
+  const m = meta as Record<string, unknown>;
+  for (const key of ["full_name", "name"]) {
+    const v = m[key];
+    if (typeof v === "string" && v.trim()) return v.trim().slice(0, 80);
+  }
+  return null;
+}
 
 // The project's JSON Web Key Set (its public signing keys), held on the
 // instance across requests. supabase-js caches it per client, and a server
@@ -113,7 +132,7 @@ export const currentUser = cache(async (): Promise<CloudUser | null> => {
       // them.
       const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
       if (typeof c.sub === "string" && c.sub && c.role === "authenticated" && aud.includes("authenticated")) {
-        return { id: c.sub, email: typeof c.email === "string" ? c.email : null };
+        return { id: c.sub, email: typeof c.email === "string" ? c.email : null, name: nameOf(c.user_metadata) };
       }
       return null;
     }
@@ -122,7 +141,7 @@ export const currentUser = cache(async (): Promise<CloudUser | null> => {
     // the old way, so a verification hiccup never reads as signed out.
     const { data: u, error: userError } = await supabase.auth.getUser();
     if (userError || !u.user) return null;
-    return { id: u.user.id, email: u.user.email ?? null };
+    return { id: u.user.id, email: u.user.email ?? null, name: nameOf(u.user.user_metadata) };
   } catch {
     return null;
   }

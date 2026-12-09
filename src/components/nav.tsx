@@ -549,7 +549,13 @@ function SidebarLink({
 // so on a shared computer the next person to sign in would otherwise be
 // identify()'d on top of this person's still-linked PostHog identity
 // (PostHogIdentify fires on every dashboard mount but never resets first).
-function LogoutLink({ big = false }: { big?: boolean }) {
+//
+// `account` is who is signed in (the hosted version only): their name when
+// the sign-in gave one, else their email, under the words so an owner with
+// two accounts can see which one this is (owner, 2026-12-09). Under, not
+// beside: an email never fits next to "Log out" in a 248px sidebar. The
+// full email is the tooltip, for a name or a very long address.
+function LogoutLink({ big = false, account = null }: { big?: boolean; account?: Account | null }) {
   return (
     <a
       href="/logout"
@@ -558,13 +564,28 @@ function LogoutLink({ big = false }: { big?: boolean }) {
         // in that case, and reset() on it throws, which would break logout.
         posthogReset();
       }}
+      title={account ? `Signed in as ${account.email ?? account.label}` : undefined}
       className={`${ROW_BASE} ${ROW[big ? "big" : "normal"]} ${ROW_IDLE} ${FOCUS_RING}`}
     >
       <LogoutIcon className={`${ICON[big ? "big" : "normal"]} shrink-0 text-ink-faint`} />
-      Log out
+      {account ? (
+        <span className="min-w-0 flex-1">
+          <span className="block leading-tight">Log out</span>
+          <span className="mt-0.5 block truncate text-[12px] font-normal leading-tight text-ink-faint">
+            <span className="sr-only">Signed in as </span>
+            {account.label}
+          </span>
+        </span>
+      ) : (
+        "Log out"
+      )}
     </a>
   );
 }
+
+/** Who is signed in, for the Log out row: `label` is what shows (a name, or
+ *  the email when there is no name), `email` the full address. */
+export type Account = { label: string; email: string | null };
 
 // Every link in GROUPS resolves through getActiveProject(), which redirects to
 // the wizard when the account owns nothing. Rendering them anyway gives a
@@ -703,6 +724,7 @@ function SidebarFoot({
   upgrade,
   switcher,
   inSettings,
+  account,
 }: {
   mode: NavMode;
   pathname: string;
@@ -710,6 +732,7 @@ function SidebarFoot({
   upgrade: boolean;
   switcher: React.ReactNode;
   inSettings: boolean;
+  account: Account | null;
 }) {
   const showUpgrade = upgrade && !inSettings;
   const showOwner = owner && !inSettings;
@@ -721,7 +744,7 @@ function SidebarFoot({
       {/* Under the site picker, on both faces of the sidebar (owner,
           2026-11-11): leaving the account is not a setting. */}
       <div className={switcher ? "mt-1.5" : ""}>
-        <LogoutLink />
+        <LogoutLink account={account} />
       </div>
     </div>
   );
@@ -807,7 +830,10 @@ export function Sidebar({
   free = false,
   waiting = false,
   switcher = null,
+  account = null,
 }: {
+  /** Who is signed in, shown on the Log out row (null on self-host). */
+  account?: Account | null;
   /** The site picker, for the foot of the sidebar (the layout builds it). */
   switcher?: React.ReactNode;
   /** The first article is still being written: only Overview is open (WaitingLink). */
@@ -853,7 +879,7 @@ export function Sidebar({
           </>
         )}
       </nav>
-      <SidebarFoot mode={mode} pathname={pathname} owner={owner} upgrade={billing && free && !waiting} switcher={switcher} inSettings={inSettings} />
+      <SidebarFoot mode={mode} pathname={pathname} owner={owner} upgrade={billing && free && !waiting} switcher={switcher} inSettings={inSettings} account={account} />
     </aside>
   );
 }
@@ -873,7 +899,9 @@ export function MobileNav({
   free = false,
   waiting = false,
   switcher = null,
+  account = null,
 }: {
+  account?: Account | null;
   switcher?: React.ReactNode;
   /** The first article is still being written: only Overview is open (WaitingLink). */
   waiting?: boolean;
@@ -972,7 +1000,7 @@ export function MobileNav({
                 </>
               )}
             </nav>
-            <SidebarFoot mode={mode} pathname={pathname} owner={owner} upgrade={billing && free && !waiting} switcher={switcher} inSettings={inSettings} />
+            <SidebarFoot mode={mode} pathname={pathname} owner={owner} upgrade={billing && free && !waiting} switcher={switcher} inSettings={inSettings} account={account} />
           </div>
         </div>,
             document.body,

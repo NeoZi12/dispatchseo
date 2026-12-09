@@ -28,6 +28,17 @@ import { cx, FOCUS_RING } from "./styles";
 // 2026-11-10). The range is named under the big chart, so a reader
 // scrolling past the switch still knows what period they're seeing.
 //
+// Two states keep the card from opening on a zero (owner, 2026-12-09):
+//   - Google has not shown the site in a single search yet: the caller hands
+//     in `early` (Home's road to the first visitor) and it takes the place
+//     of the big number and its chart; `earlyAside` takes the place of the
+//     times-seen half. No range switch then - the calendar picks the
+//     shortest range that holds every article.
+//   - Google shows the site but nobody has clicked yet: times seen leads
+//     (the big number and the big chart), and people from Google waits in
+//     the half under it with what usually comes next. It swaps back for
+//     good on the first click.
+//
 // It builds itself on first load (globals.css "Arrival"): gridlines fade
 // in, the lines wipe in left to right with the fill settling in behind
 // them, the numbers count up. A range switch
@@ -136,6 +147,8 @@ export function OverviewChart({
   publishedCapped = false,
   page = false,
   connectAction,
+  early,
+  earlyAside,
   periodHref,
   className = "",
 }: {
@@ -150,6 +163,11 @@ export function OverviewChart({
   publishedCapped?: boolean;
   /** Set when Google isn't connected: shown where the big chart would be. */
   connectAction?: React.ReactNode;
+  /** Set while Google has not shown the site in a search yet: takes the
+   *  place of the big number and its chart (first-visitor-road.tsx). */
+  early?: React.ReactNode;
+  /** With `early`: the half under it, where times seen would be. */
+  earlyAside?: React.ReactNode;
   /** Clicking a day / week / month on the two Google charts opens
    *  `${periodHref}?from=yyyy-mm-dd&to=yyyy-mm-dd` (Home's drill-down). */
   periodHref?: string;
@@ -161,13 +179,21 @@ export function OverviewChart({
     : undefined;
   const [range, setRange] = useState<RangeKey>("30d");
   const [switched, setSwitched] = useState(false);
-  const r = RANGES.find((x) => x.key === range) ?? RANGES[1];
+  const isEarly = early != null;
 
   const rows: OverviewDay[] = unpackDays(packed).sort((a, b) => a.date.localeCompare(b.date));
   // Anchored to the newest day Google has reported, not today: its numbers
   // run two to three days behind, and a window ending today would end on a
-  // run of empty days that read as a crash.
-  const to = rows.length ? ms(rows[rows.length - 1].date) : ms(new Date().toISOString());
+  // run of empty days that read as a crash. The early card has no Google
+  // numbers to anchor to and ends today, so an article that went live this
+  // morning is on its calendar.
+  const to = rows.length && !isEarly ? ms(rows[rows.length - 1].date) : ms(new Date().toISOString());
+  // The early card has no switch: its calendar takes the shortest range
+  // that holds every article.
+  const firstPublished = published.length ? Math.min(...published.map((p) => ms(p.at))) : to;
+  const sinceFirst = Math.round((to - firstPublished) / DAY) + 1;
+  const autoRange: RangeKey = sinceFirst <= 30 ? "30d" : sinceFirst <= 91 ? "3m" : sinceFirst <= 365 ? "12m" : "all";
+  const r = RANGES.find((x) => x.key === (isEarly ? autoRange : range)) ?? RANGES[1];
   const firstEver = Math.min(rows.length ? ms(rows[0].date) : to, ...published.map((p) => ms(p.at)));
   const from = r.days == null ? firstEver : to - (r.days - 1) * DAY;
   const span = Math.round((to - from) / DAY) + 1;
@@ -216,6 +242,11 @@ export function OverviewChart({
   // "All time".
   const rangeName = r.days == null ? "All time" : `Last ${r.label}`;
 
+  // Seen on Google, never clicked: lead with the number that has something
+  // in it. Decided on everything Google ever reported, not the range, so
+  // the card doesn't flip while the owner switches ranges.
+  const seenLeads = !isEarly && !connectAction && rows.length >= 2 && rows.some((d) => d.impressions > 0) && !rows.some((d) => d.clicks > 0);
+
   const pick = (k: RangeKey) => {
     if (k === range) return;
     setRange(k);
@@ -231,16 +262,19 @@ export function OverviewChart({
       <h2 id="overview-title" className="sr-only">
         Overview
       </h2>
+      {isEarly ? (
+        early
+      ) : (
       <div className="px-5 pt-6 sm:px-8 sm:pt-7">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <Head
-            label="People from Google"
-            value={<CountUp value={clicks} />}
+            label={seenLeads ? "Times you showed up on Google" : "People from Google"}
+            value={<CountUp value={seenLeads ? impressions : clicks} />}
             when={when}
-            tone="ok"
+            tone={seenLeads ? "info" : "ok"}
             big
             aside={
-              delta == null || connectAction ? null : (
+              delta == null || connectAction || seenLeads ? null : (
                 <span className={cx("text-[14px] font-medium", delta > 0 ? "text-ok" : "text-ink-muted")}>
                   {delta === 0 ? "about the same" : `${delta > 0 ? "up" : "down"} ${Math.abs(delta)}%`}
                   <span className="sr-only"> {sinceWord}</span>
@@ -265,10 +299,10 @@ export function OverviewChart({
           ) : (
             <Area
               buckets={buckets}
-              value={(b) => b.clicks}
-              format={(v) => `${v.toLocaleString("en-US")} ${v === 1 ? "person" : "people"}`}
+              value={(b) => (seenLeads ? b.impressions : b.clicks)}
+              format={(v) => `${v.toLocaleString("en-US")} ${seenLeads ? (v === 1 ? "impression" : "impressions") : v === 1 ? "person" : "people"}`}
               size={size}
-              tone="ok"
+              tone={seenLeads ? "info" : "ok"}
               heightClass="h-56 sm:h-64"
               want={6}
               at={420}
@@ -286,9 +320,21 @@ export function OverviewChart({
           </p>
         )}
       </div>
+      )}
 
       <div className="mt-8 grid border-t border-line-soft sm:grid-cols-2">
-        {connectAction ? null : (
+        {connectAction ? null : isEarly ? (
+          earlyAside ? (
+            <div className="min-w-0 px-5 py-6 sm:border-r sm:border-line-soft sm:px-8">{earlyAside}</div>
+          ) : null
+        ) : seenLeads ? (
+          <div className="px-5 py-6 sm:border-r sm:border-line-soft sm:px-8">
+            <Head label="People from Google" value="0" when={when} tone="ok" />
+            <p className="mt-5 max-w-sm text-[14px] leading-relaxed text-ink-muted">
+              No clicks yet, and that&apos;s the usual order: Google shows a new page for a while before people start opening it. Clicks usually follow within weeks.
+            </p>
+          </div>
+        ) : (
           <div className="px-5 py-6 sm:border-r sm:border-line-soft sm:px-8">
             <Head label="Times you showed up on Google" value={<CountUp value={impressions} />} when={when} tone="info" />
             {rows.length >= 2 ? (
@@ -349,7 +395,7 @@ export function OverviewChart({
             ) : null}
           </div>
         ) : (
-        <div className={cx("px-5 py-6 sm:px-8", connectAction ? "sm:col-span-2" : "border-t border-line-soft sm:border-t-0")}>
+        <div className={cx("px-5 py-6 sm:px-8", connectAction || (isEarly && !earlyAside) ? "sm:col-span-2" : "border-t border-line-soft sm:border-t-0")}>
           {/* The range's own count is the figure, like the two beside it;
               the all-time total is the quiet line under it. */}
           <Head

@@ -39,6 +39,9 @@ import { repoMismatchOf } from "@/lib/site-root";
 import { monthGateVerdict } from "@/lib/site-shares-core";
 import { PublishModeMenu } from "@/components/publish-mode-switch";
 import { GrowFasterCard } from "@/components/grow-faster-card";
+import { FirstVisitorRoad } from "@/components/first-visitor-road";
+import { firstVisitorRoad } from "@/lib/first-visitor-road";
+import { TopicDemand, TopicDemandSkeleton } from "./topic-demand";
 
 // The hosted-mode Home, modelled on Polar's overview: the numbers are the
 // main event, and everything is readable in three seconds.
@@ -51,7 +54,11 @@ import { GrowFasterCard } from "@/components/grow-faster-card";
 //             appears over its head and clicking it opens the message.
 //   overview  one card: people from Google as the big number and the big
 //             chart (7 days to all time), times seen on Google and articles
-//             live as the two halves under it
+//             live as the two halves under it. Until Google has shown the
+//             site in a search, the card opens on the road to the first
+//             visitor instead of a zero over an empty chart (first-visitor-
+//             road.tsx), with the searches its topics get beside the
+//             calendar; the journey road and the top posts wait until then
 //   setup     only while something is unfinished
 //   this month the calendar: articles on their days, queued topics dashed
 //             on the days they're due
@@ -482,6 +489,31 @@ export async function HostedReport({
     waiting: r.articles.filter((a) => ARTICLE_STATUS[a.status].attention).length,
   };
   const monthLine = monthLineOf(r, project);
+  // Google has not shown this site in a single search yet (nothing in its
+  // own daily numbers, nor in the report's): the overview card opens on the
+  // road to the first visitor rather than a zero over an empty chart. First
+  // events only, so once a search shows up the chart takes over for good.
+  const everSeen = google.daily.some((d) => d.impressions > 0) || r.traffic.days.some((d) => d.impressions > 0);
+  const firstLive = published.length ? published.reduce((a, b) => (Date.parse(b.at) < Date.parse(a.at) ? b : a)) : null;
+  const road = everSeen
+    ? null
+    : firstVisitorRoad({
+        connectedAt: project.setup_connected_at ?? project.created_at ?? null,
+        google: r.setup.google,
+        firstLive: firstLive ? { at: firstLive.at, href: firstLive.href } : null,
+        liveCount,
+        writing: tally.writing > 0,
+        nextAt,
+        indexedAt: google.journey?.milestones.find((m) => m.key === "first_page_indexed")?.achieved_at ?? null,
+        now,
+      });
+  // The half beside the calendar: only when there is a topic to name.
+  const hasTopics = r.articles.some((a) => a.status !== "failed") || nextTitles.length > 0;
+  const connectGoogle = (
+    <Link href="/google" className={buttonClass("primary", "md")}>
+      Connect Search Console
+    </Link>
+  );
   // Paused, the dispatcher's own "I'm paused" says why nothing goes out; a
   // coffee-break date on top would promise an article that won't come.
   const freeCap = r.paused ? null : freeCapOf(r);
@@ -526,7 +558,9 @@ export async function HostedReport({
           {pauseControl}
         </div>
 
-        {google.journey ? <JourneyBar journey={google.journey} className="col-span-2 row-start-3 sm:col-span-1 sm:col-start-1" /> : null}
+        {/* One road at a time: while the card below carries the road to the
+            first visitor, the long timeline waits. */}
+        {google.journey && !road ? <JourneyBar journey={google.journey} className="col-span-2 row-start-3 sm:col-span-1 sm:col-start-1" /> : null}
       </header>
 
       {flags.gsc ? (
@@ -556,13 +590,15 @@ export async function HostedReport({
         published={published}
         publishedCapped={r.articlesTruncated}
         periodHref="/dashboard/period"
-        connectAction={
-          r.setup.google ? undefined : (
-            <Link href="/google" className={buttonClass("primary", "md")}>
-              Connect Search Console
-            </Link>
-          )
+        early={road ? <FirstVisitorRoad road={road} action={r.setup.google ? undefined : connectGoogle} /> : undefined}
+        earlyAside={
+          road && hasTopics ? (
+            <Suspense fallback={<TopicDemandSkeleton />}>
+              <TopicDemand projectId={project.id} articles={r.articles} queue={queue} nextTitles={nextTitles} />
+            </Suspense>
+          ) : undefined
         }
+        connectAction={road || r.setup.google ? undefined : connectGoogle}
       />
 
       {missing.length ? <SetupChecklist gaps={gaps} /> : null}
@@ -587,7 +623,8 @@ export async function HostedReport({
       ) : null}
 
       {/* ---- your top posts: its own section, its own range ---- */}
-      {r.setup.google ? <TopPosts landed={landed} daily={chartDays} at={940} /> : null}
+      {/* Not while no post has ever shown up: the road above already says so. */}
+      {r.setup.google && Object.values(landed).some((rows) => rows && rows.length > 0) ? <TopPosts landed={landed} daily={chartDays} at={940} /> : null}
 
       {/* ---- this month ---- */}
       <section aria-labelledby="week-title" className="space-y-5">

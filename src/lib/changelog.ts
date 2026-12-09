@@ -718,6 +718,9 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "Setup is shorter on the free plan: no plan screen and no publishing question. A new site starts free and its articles go out as soon as they pass our checks. Reading each article before it's published is now part of the paid plans." },
   { kind: "new", text: "We now email you the first time Google shows one of your articles in its results, with how many times people have seen it so far. You get it once." },
   { kind: "new", text: "Early each month you get a short email about the month before: the articles that went up on your site, and how often Google showed them and sent you visits. In a month with nothing new to show, we don't send it. Both emails have a link to stop them." },
+  { kind: "improved", text: "A new site's Overview no longer opens on a zero over an empty box. Until Google shows your site in a search, it shows the road to your first visitor instead: what has happened so far with its date, where you are now, and what usually comes next. Beside it is how many people search Google each month for the topics picked for your site." },
+  { kind: "improved", text: "If Google is showing your site but nobody has clicked yet, the Overview's big chart now shows the times you showed up, so it opens on a number that is moving. It goes back to people from Google on your first click." },
+  { kind: "improved", text: "The sidebar now shows who you're signed in as, under Log out: your name if you signed in with Google or GitHub, otherwise your email." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
