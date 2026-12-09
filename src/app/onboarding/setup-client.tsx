@@ -48,6 +48,11 @@ const isNoPage = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-
 /** "no-repo" too: the check couldn't tell how the site is built, asked, and
  *  the owner said its code is not in a GitHub repo. */
 const isNoRepo = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-repo";
+/** "moved:<host>" too: the address sends visitors on to <host> (a Lovable
+ *  site's lovable.app address once a custom domain is primary). The field
+ *  switches to <host> and checks that instead. */
+const movedTo = (v: SiteVerdict): string | null =>
+  v.kind === "refused" && v.platform.startsWith("moved:") ? v.platform.slice("moved:".length) : null;
 
 function lineFor(v: SiteVerdict, signedIn: boolean): string {
   if (v.kind === "checking") return "One second…";
@@ -117,6 +122,8 @@ export function SetupClient(props: {
     setTimeout(() => setHop(false), 700);
   }, []);
 
+  /** The address the owner typed, when it forwarded and the field moved on. */
+  const movedFrom = useRef<string | null>(null);
   // Check the address once typing pauses. Every request is numbered, so an
   // answer for something already retyped is dropped.
   const check = useCallback(
@@ -134,9 +141,22 @@ export function SetupClient(props: {
         v = { kind: "unknown" };
       }
       if (asked.current !== mine) return;
+      const to = movedTo(v);
+      if (to) {
+        // Switch once: two addresses that forward to each other must not
+        // bounce the field back and forth.
+        if (!movedFrom.current && cleanDomain(to) !== domain) {
+          movedFrom.current = domain;
+          setVerdict({ kind: "idle" });
+          setAddress(to);
+          return;
+        }
+        v = { kind: "unknown" };
+      }
       setVerdict(v);
-      if (v.kind === "ok") cheer(okLine(v));
-      else setSay(lineFor(v, props.signedIn));
+      const from = movedFrom.current && movedFrom.current !== domain ? `${movedFrom.current} sends visitors to ${domain}, so I'm using ${domain}. ` : "";
+      if (v.kind === "ok") cheer(from + okLine(v));
+      else setSay(from + lineFor(v, props.signedIn));
     },
     [cheer, props.signedIn],
   );
@@ -366,6 +386,7 @@ export function SetupClient(props: {
               typed.current = true;
               asked.current += 1;
               checked.current = null;
+              movedFrom.current = null;
               setAddress(v);
               setVerdict({ kind: "idle" });
               setSay(lineFor({ kind: "idle" }, props.signedIn));
@@ -373,7 +394,7 @@ export function SetupClient(props: {
             onSubmit={() => void addressContinue()}
             onOverride={() => void overrideCheck()}
             onAnswer={(onGithub) => void answerRepo(onGithub)}
-            verdict={isTaken(verdict) || isNoPage(verdict) || isNoRepo(verdict) ? { kind: "idle" } : verdict}
+            verdict={isTaken(verdict) || isNoPage(verdict) || isNoRepo(verdict) || movedTo(verdict) ? { kind: "idle" } : verdict}
             busy={busy}
           />
           {isNoRepo(verdict) ? (

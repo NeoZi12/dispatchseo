@@ -58,6 +58,11 @@ export async function addWebsite(_prev: AddWebsiteState, fd: FormData): Promise<
   const { verdict, site } = await probeSite(domain);
   if (site?.taken) return { error: `${domain} is already set up on another DispatchSEO account. If it's yours, ask on Discord and we'll release it.`, domain };
   if (site?.noPage) return { error: `There's no page at ${domain} yet. Check the spelling, or add it once the site is live.`, domain };
+  // Forwards to another domain: that one is the site (setup-flow.ts probeSite).
+  if (verdict.kind === "refused" && verdict.platform.startsWith("moved:")) {
+    const to = verdict.platform.slice("moved:".length);
+    return { error: `${domain} sends visitors on to ${to}, so ${to} is the site's real address. Add ${to} instead.`, domain: to };
+  }
   if (verdict.kind === "refused" && fd.get("override") !== "1") {
     return {
       error: `${domain} looks like a ${verdict.platform} site. Articles go out through the site's GitHub repo, so a site built on ${verdict.platform} can't take them.`,

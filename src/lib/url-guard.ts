@@ -143,3 +143,49 @@ export async function fetchProjectUrl(
   }
   return null; // redirect loop / too many hops
 }
+
+// Where a project's homepage sends visitors when that is OFF its own domain,
+// as a bare hostname ("myapp.lovable.app" -> "myapp.com"), else null. Same-
+// domain hops are followed by hand like fetchProjectUrl; the off-domain
+// target is only read from the Location header, never fetched, so this adds
+// no way to point the server at another host. Built for the address step: a
+// Lovable site typed by its lovable.app address while a custom domain is its
+// primary answers with a 301 to that domain, and every later check (host,
+// forwarding live, Google) would otherwise read an address that moved away.
+export async function offDomainRedirect(domain: string, init: { timeoutMs: number; userAgent: string }): Promise<string | null> {
+  const own = domain.toLowerCase();
+  let target = `https://${own}/`;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!isProjectUrl(target, own) || hasExplicitPort(target)) return null;
+    let res: Response;
+    try {
+      res = (await pinnedFetch(target, {
+        dispatcher: pinnedAgent,
+        redirect: "manual",
+        signal: AbortSignal.timeout(init.timeoutMs),
+        headers: { "user-agent": init.userAgent },
+      })) as unknown as Response;
+    } catch {
+      return null;
+    }
+    if (res.status < 300 || res.status > 399) return null;
+    const location = res.headers.get("location");
+    if (!location) return null;
+    let next: URL;
+    try {
+      next = new URL(location, target);
+    } catch {
+      return null;
+    }
+    if (next.protocol !== "https:" && next.protocol !== "http:") return null;
+    const host = next.hostname.toLowerCase().replace(/\.$/, "");
+    if (isPrivateHost(host)) return null;
+    // Its own www. or a subdomain of it is the same site: keep following.
+    if (host === own || host.endsWith(`.${own}`)) {
+      target = next.toString();
+      continue;
+    }
+    return host.replace(/^www\./, "");
+  }
+  return null;
+}

@@ -710,6 +710,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "On the free plan, if research finds no topic that clears our bar for your site, we now write the closest match we measured, so you still get your articles for the month. The Queue says when a topic was picked this way." },
   { kind: "improved", text: "If your site turns automated visitors away (some Cloudflare settings do), we now read your pages from the GitHub repository you connected. Before, a site like that finished setup and never got an article." },
   { kind: "improved", text: "Setup is more honest about which sites it can work with. When we can't tell how your site is built, the first step now asks one question, whether its code is in a GitHub repo, before you make an account. Before, such a site was told \"we can work with this\" and only found out at the GitHub step." },
+  { kind: "fixed", text: "If the address you type sends visitors on to another domain (a Lovable site's lovable.app address once you've connected your own domain, say), setup now switches to that domain for you. Before, it set up the old address and waited for a blog that went live somewhere else. Sites on a lovable.app address are also recognised as Lovable straight away, without the GitHub question." },
 ];
 
 // Newest first. The head of this list is what the banner announces.

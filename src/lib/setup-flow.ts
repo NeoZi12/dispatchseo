@@ -36,7 +36,7 @@ import { cleanDomain, isValidDomain } from "./domain";
 import { detectPlatform, labelFor, type Platform } from "./site-platform";
 import { verdictFor } from "./qualifier";
 import type { PlanMenu } from "@/components/setup-stage/scenes";
-import { fetchProjectUrl, isPrivateHost } from "./url-guard";
+import { fetchProjectUrl, isPrivateHost, offDomainRedirect } from "./url-guard";
 import { fetchDomainRegistrationDate } from "./domain-age";
 import { captureServer } from "./posthog-server";
 import type { SiteVerdict } from "@/components/setup-stage/scenes";
@@ -424,7 +424,21 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
     return { verdict: { kind: "unknown" }, site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: false, unproven: true, at: Date.now() } };
   }
   try {
-    const [result, extra, home] = await Promise.all([detectPlatform(domain), hostAndBlog(domain), homeStatus(domain)]);
+    const [result, extra, home, moved] = await Promise.all([
+      detectPlatform(domain),
+      hostAndBlog(domain),
+      homeStatus(domain),
+      offDomainRedirect(domain, { timeoutMs: 6_000, userAgent: UA }).catch(() => null),
+    ]);
+    // The homepage sends visitors to another domain (a Lovable site's
+    // lovable.app address once a custom domain is its primary, an old domain
+    // moved to a new one): that other domain is the site. Every later check
+    // reads the address we keep, so setting up this one would wait forever
+    // for a blog that goes live elsewhere. "moved:<host>" rides the refused
+    // shape; the client switches the field to <host> and checks that.
+    if (moved && isValidDomain(moved) && moved !== domain) {
+      return { verdict: { kind: "refused", platform: `moved:${moved}` }, site: null };
+    }
     // An address with no page on it: nothing to read, nothing for Google to
     // verify, and the setup would stall after sign-up with no way forward
     // (owner rule 2026-11-10: refuse at the step where it can be known, or it
@@ -439,11 +453,16 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
       };
     }
     const v = verdictFor(result, "hosted", null);
+    // A site on Lovable's own address is a Lovable project, and every Lovable
+    // project syncs to GitHub. A new one carries no Lovable mark in its HTML
+    // or headers (only Cloudflare), so without this it read as "can't tell"
+    // and its owner was asked a question we already know the answer to.
+    const lovableAddress = /\.lovable\.app$/i.test(domain);
     const site: SetupSite = {
       domain,
       platform: result.platform,
       host: extra.host,
-      framework: result.framework ?? null,
+      framework: result.framework ?? (lovableAddress ? "Lovable" : null),
       hasBlog: extra.hasBlog,
       ok: v.ok,
       at: Date.now(),

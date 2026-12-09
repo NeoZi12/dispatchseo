@@ -287,6 +287,15 @@ function propertyCandidates(project: Project): string[] {
  *  verification file went live with that same click. */
 export async function finishGoogleAfterPublish(project: Project): Promise<void> {
   await launchGoogle(project);
+  // An article published before this confirmation found no property and
+  // told Google nothing (publish-hosted.ts), and on the free plan the next
+  // publish is weeks away. Tell it now, on a fresh read of the row: the
+  // property was only just written. Best-effort, as at publish.
+  const fresh = await getProjectById(project.id).catch(() => null);
+  if (fresh?.gsc_site_url) {
+    const { submitHostedSitemap } = await import("@/lib/gsc-sitemaps");
+    await submitHostedSitemap(fresh).catch(() => undefined);
+  }
 }
 
 async function launchGoogle(project: Project): Promise<void> {
