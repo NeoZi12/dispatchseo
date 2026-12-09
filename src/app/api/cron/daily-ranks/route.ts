@@ -19,6 +19,7 @@ import {
 import { reportCronRun } from "@/lib/cron-alerts";
 import { detectRefreshCandidates } from "@/lib/refresh-detect";
 import { scanPageMarks } from "@/lib/page-marks";
+import { checkFirstImpressions, maybeSendMonthlySummary } from "@/lib/good-news-email";
 import { listProjectsChecked, publishTarget, writerMode, type Project } from "@/lib/projects";
 import { enqueue } from "@/lib/jobs";
 import { isCloudMode } from "@/lib/cloud";
@@ -364,6 +365,18 @@ async function runProject(project: Project): Promise<Record<string, unknown>> {
   } catch (e) {
     result.marks = { error: e instanceof Error ? e.message : String(e) };
   }
+
+  // --- 7. Good news for the owner (good-news-email.ts): "Google is showing
+  // your article" once, and last month's summary early in the month. Runs
+  // after the snapshot above so today's Search Console row counts. Never an
+  // error: both senders swallow their own failures and retry tomorrow. One
+  // email a day at most: on the day the first-impressions one goes out, the
+  // summary waits for tomorrow's run (its window spans a week).
+  const firstImpressions = await checkFirstImpressions(project);
+  result.emails = {
+    firstImpressions,
+    monthly: firstImpressions.startsWith("sent") ? "waits a day" : await maybeSendMonthlySummary(project),
+  };
 
   return result;
 }

@@ -716,6 +716,8 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "More sites can use DispatchSEO. If your site is plain HTML, or built with Astro, Vite, Hugo, Jekyll or a Next.js static export and hosted somewhere like Cloudflare Pages or GitHub Pages, your articles now go into your repository as ready-made pages, and your host publishes them like the rest of your site. Before, setup had to turn these sites away." },
   { kind: "fixed", text: "When a site's blog stops reaching its own address, DispatchSEO now notices on its daily check and sets the blog up again by itself." },
   { kind: "improved", text: "Setup is shorter on the free plan: no plan screen and no publishing question. A new site starts free and its articles go out as soon as they pass our checks. Reading each article before it's published is now part of the paid plans." },
+  { kind: "new", text: "We now email you the first time Google shows one of your articles in its results, with how many times people have seen it so far. You get it once." },
+  { kind: "new", text: "Early each month you get a short email about the month before: the articles that went up on your site, and how often Google showed them and sent you visits. In a month with nothing new to show, we don't send it." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
