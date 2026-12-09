@@ -1,6 +1,6 @@
 import { sitePath } from "@/lib/site-root";
 import { db } from "./db";
-import { firstArticleHtml } from "./email/templates";
+import { firstArticleEmail } from "./email/templates";
 import type { Project } from "./projects";
 
 // "Hey, your first article is up" (owner, 2026-11-08). One email per site,
@@ -56,23 +56,11 @@ export async function notifyFirstArticleLive(
     const cover = (draft as { cover_url?: string | null } | null)?.cover_url ?? null;
     const coverUrl = cover ? (cover.startsWith("http") ? cover : `${dashboard}${cover}`) : null;
 
+    const mail = firstArticleEmail({ base: dashboard, domain, title, url: article.url, dashboard, coverUrl });
     const res = await fetch(RESEND_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from,
-        to,
-        subject: `Your first article is live on ${domain}`,
-        text:
-          `Hi,\n\n` +
-          `The first article DispatchSEO wrote for ${domain} is live:\n\n` +
-          `${title}\n${article.url}\n\n` +
-          `Google usually needs a few days to a few weeks to index a new page, so the first visits show up later, not today. ` +
-          `The next article arrives on your plan's schedule.\n\n` +
-          `Your dashboard: ${dashboard}\n\n` +
-          `DispatchSEO`,
-        html: firstArticleHtml({ base: dashboard, domain, title, url: article.url, dashboard, coverUrl }),
-      }),
+      body: JSON.stringify({ from, to, subject: mail.subject, text: mail.text, html: mail.html }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {

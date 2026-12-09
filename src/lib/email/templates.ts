@@ -75,22 +75,14 @@ function asset(base: string, path: string): string {
 /** The bulletproof button: the cell carries the colour (Outlook keeps a
  *  bgcolor when it drops the gradient and the padding on the link), the link
  *  carries the padding everywhere else, so the whole button is clickable. */
-function button(href: string, label: string): string {
+function button(href: string, label: string, tone: "violet" | "green" = "violet"): string {
+  // Green only where the button releases something ("go"), e.g. Publish.
+  const [solid, grad] = tone === "green" ? ["#059669", "#047857 0%,#10b981 100%"] : [C.violet, "#6d28d9 0%,#9333ea 100%"];
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td align="center" bgcolor="${C.violet}" style="border-radius:12px;background-color:${C.violet};background-image:linear-gradient(135deg,#6d28d9 0%,#9333ea 100%)">` +
+    `<td align="center" bgcolor="${solid}" style="border-radius:12px;background-color:${solid};background-image:linear-gradient(135deg,${grad})">` +
     `<a href="${esc(href)}" target="_blank" style="display:block;padding:16px 24px;font-family:${FONT};font-size:17px;font-weight:700;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:12px">${esc(label)}</a>` +
     `</td></tr></table>`
-  );
-}
-
-/** A square pixel, the emails' one recurring mark (bullets, timeline). Built
- *  from a table cell so Outlook draws it too. */
-function pixel(color: string, size = 10): string {
-  return (
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display:inline-table;vertical-align:middle"><tr>` +
-    `<td width="${size}" height="${size}" bgcolor="${color}" style="width:${size}px;height:${size}px;background:${color};font-size:0;line-height:0">&nbsp;</td>` +
-    `</tr></table>`
   );
 }
 
@@ -146,6 +138,60 @@ function shell(v: { base: string; title: string; preheader: string; hero: { src:
   );
 }
 
+// ---- the short format ---------------------------------------------------------
+// Every owner email reads from the phone notification alone (owner,
+// 2026-12-09): an emoji subject that says what happened, a preheader that
+// says the one next thing, and a body of headline + one line + the article +
+// one button. No step strips, no fact lists.
+
+/** Headline (with its emoji) and the one line under it. */
+function headline(h1: string, lead: string): string {
+  return (
+    `<tr><td class="e-pad" style="padding:28px 40px 0;font-family:${FONT}">` +
+    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${h1}</h1>` +
+    `<p class="e-body" style="margin:10px 0 0;font-size:17px;line-height:1.5;color:${C.body}">${lead}</p>` +
+    `</td></tr>`
+  );
+}
+
+function block(html: string, top = 20): string {
+  return `<tr><td class="e-pad" style="padding:${top}px 40px 0">${html}</td></tr>`;
+}
+
+/** The gap between the button and the dispatcher's line. */
+const GAP = `<tr><td style="padding:12px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>`;
+
+/** An article as a card you can click: optional cover, title, address. */
+function articleCard(title: string, url: string, coverUrl?: string | null, pill?: string): string {
+  const shown = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const cover = coverUrl
+    ? `<tr><td style="padding:0;font-size:0;line-height:0">` +
+      `<a href="${esc(url)}" target="_blank" style="text-decoration:none"><img src="${esc(coverUrl)}" width="518" alt="${esc(title)}" style="display:block;width:100%;max-width:518px;height:auto;border:0;border-radius:13px 13px 0 0;font-family:${FONT};font-size:14px;color:${C.mute}"></a>` +
+      `</td></tr>`
+    : "";
+  return (
+    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd">` +
+    cover +
+    `<tr><td style="padding:16px 20px 18px;font-family:${FONT}">` +
+    (pill
+      ? `<span class="e-pill" style="display:inline-block;margin:0 0 8px;padding:3px 10px;border-radius:999px;background:#e7f8f0;color:#047857;font-size:12.5px;font-weight:700;line-height:1.4">${esc(pill)}</span>`
+      : "") +
+    `<a class="e-ink" href="${esc(url)}" target="_blank" style="display:block;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;color:${C.ink};text-decoration:none">${esc(title)}</a>` +
+    `<p class="e-mute" style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${C.mute};word-break:break-all">${esc(shown)}</p>` +
+    `</td></tr></table>`
+  );
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+const bold = (s: string) => `<strong class="e-ink" style="color:${C.ink}">${esc(s)}</strong>`;
+
+/** Subject + preheader + plain-text body, kept beside the HTML so the three
+ *  can't drift apart. Senders pass these straight to Resend. */
+export type EmailParts = { subject: string; text: string; html: string };
+
 // ---- "Your first article is live" -------------------------------------------
 
 export type FirstArticleEmail = {
@@ -160,63 +206,66 @@ export type FirstArticleEmail = {
   coverUrl: string | null;
 };
 
-export function firstArticleHtml(v: FirstArticleEmail): string {
-  const shown = v.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const cover = v.coverUrl
-    ? `<tr><td style="padding:0;font-size:0;line-height:0">` +
-      `<a href="${esc(v.url)}" target="_blank" style="text-decoration:none"><img src="${esc(v.coverUrl)}" width="518" alt="${esc(v.title)}" style="display:block;width:100%;max-width:518px;height:auto;border:0;border-radius:13px 13px 0 0;font-family:${FONT};font-size:14px;color:${C.mute}"></a>` +
-      `</td></tr>`
-    : "";
-
-  // Today -> Google -> visits: the "why no traffic yet" answer, shown as the
-  // sequence it is rather than a paragraph.
-  // Each step's pixel trails a line to the next one; stacked on a phone the
-  // lines drop away and the pixels read as a list.
-  const step = (color: string, head: string, sub: string, last = false) =>
-    `<td class="e-step" valign="top" width="33%" style="width:33%;padding:0 10px 0 0;font-family:${FONT}">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-    `<td width="10" valign="middle" style="width:10px">${pixel(color)}</td>` +
-    (last
-      ? `<td>&nbsp;</td>`
-      : `<td class="e-track-cell" valign="middle" style="padding:0 0 0 8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="e-track" height="2" bgcolor="${C.line}" style="height:2px;background:${C.line};font-size:0;line-height:0">&nbsp;</td></tr></table></td>`) +
-    `</tr></table>` +
-    `<p class="e-ink" style="margin:10px 0 2px;font-size:15px;font-weight:700;line-height:1.35;color:${C.ink}">${head}</p>` +
-    `<p class="e-mute" style="margin:0;font-size:13.5px;line-height:1.45;color:${C.mute}">${sub}</p></td>`;
-
+export function firstArticleEmail(v: FirstArticleEmail): EmailParts {
+  const subject = `🎉 Your first article is live on ${v.domain}`;
   const rows =
-    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
-    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">Your first article is live</h1>` +
-    `<p class="e-body" style="margin:8px 0 0;font-size:17px;line-height:1.5;color:${C.body}">on <strong class="e-ink" style="color:${C.ink}">${esc(v.domain)}</strong></p>` +
-    `</td></tr>` +
-    // the article, as a card you can click
-    `<tr><td class="e-pad" style="padding:24px 40px 0">` +
-    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd">` +
-    cover +
-    `<tr><td style="padding:18px 20px 20px;font-family:${FONT}">` +
-    `<a class="e-ink" href="${esc(v.url)}" target="_blank" style="display:block;font-size:20px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;color:${C.ink};text-decoration:none">${esc(v.title)}</a>` +
-    `<p class="e-mute" style="margin:8px 0 0;font-size:13.5px;line-height:1.4;color:${C.mute};word-break:break-all">${esc(shown)}</p>` +
-    `</td></tr></table>` +
-    `</td></tr>` +
-    `<tr><td class="e-pad" style="padding:20px 40px 0">${button(v.url, "Read it live")}</td></tr>` +
-    // what happens next
-    `<tr><td class="e-pad" style="padding:32px 40px 24px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
-    `<tr>` +
-    step(C.green, "Live today", "On your site now") +
-    step(C.violet, "Google finds it", "In a few days to a few weeks") +
-    step(C.clay, "First visits", "Once Google lists it", true) +
-    `</tr></table>` +
-    `</td></tr>` +
-    signoff(v.base, "That's the first one filed. I'll send the next on your plan's schedule.", { href: v.dashboard, label: "Open your dashboard" });
+    headline("Your first article is live 🎉", `It's up on ${bold(v.domain)} right now. Google usually finds new pages within a few weeks.`) +
+    block(articleCard(v.title, v.url, v.coverUrl), 22) +
+    block(button(v.url, "Read it")) +
+    GAP +
+    signoff(v.base, "First one filed. More on the way!", { href: v.dashboard, label: "Open your dashboard" });
+  return {
+    subject,
+    text: `Your first article is live on ${v.domain} 🎉\n\n${v.title}\n${v.url}\n\nGoogle usually finds new pages within a few weeks.\n\nDispatchSEO · ${v.dashboard}`,
+    html: shell({
+      base: v.base,
+      title: subject,
+      preheader: `"${v.title}" is up. Tap to read it.`,
+      hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+      rows,
+      note: `You get this email once, for your first article.`,
+    }),
+  };
+}
 
-  return shell({
-    base: v.base,
-    title: `Your first article is live on ${v.domain}`,
-    preheader: `${v.title} is on ${v.domain} now.`,
-    hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
-    rows,
-    note: `You get this email once, for your first article.`,
-  });
+/** Kept for callers that only want the HTML (the dev preview). */
+export function firstArticleHtml(v: FirstArticleEmail): string {
+  return firstArticleEmail(v).html;
+}
+
+// ---- "Ready for your review" (paid sites on review) -------------------------
+
+export type ReviewReadyEmail = {
+  base: string;
+  domain: string;
+  title: string;
+  /** /review/<id>: opens the article in the dashboard. */
+  link: string;
+  settings: string;
+  /** The site's first article. */
+  first: boolean;
+};
+
+export function reviewReadyEmail(v: ReviewReadyEmail): EmailParts {
+  const subject = v.first ? `👀 Your first article for ${v.domain} is ready` : `👀 New article for ${v.domain} is ready`;
+  const rows =
+    headline(v.first ? "Your first article is ready 👀" : "Ready for your review 👀", `Nothing goes live on ${bold(v.domain)} until you hit Publish.`) +
+    block(articleCard(v.title, v.link, null, "Waiting for you"), 22) +
+    block(button(v.link, "Review and publish", "green")) +
+    GAP +
+    signoff(v.base, "Written and waiting. You say go.", { href: v.link, label: "Open the article" });
+  return {
+    subject,
+    text: `${v.first ? "Your first article" : "A new article"} for ${v.domain} is ready 👀\n\n${v.title}\nReview and publish: ${v.link}\n\nNothing goes live until you hit Publish.\n\nDispatchSEO`,
+    html: shell({
+      base: v.base,
+      title: subject,
+      preheader: `"${v.title}". Read it, then hit Publish.`,
+      hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+      rows,
+      note: `Rather have articles go out on their own? Switch to automatic publishing in <a class="e-link" href="${esc(v.settings)}" target="_blank" style="color:${C.mute};text-decoration:underline">Settings</a>.`,
+    }),
+  };
 }
 
 // ---- "New articles pause on <date>" (free plan, 55 days unseen) -------------
@@ -229,51 +278,30 @@ export type PauseWarningEmail = {
   loginUrl: string;
 };
 
-export function pauseWarningHtml(v: PauseWarningEmail): string {
-  const fact = (color: string, text: string) =>
-    `<tr><td valign="top" width="22" style="width:22px;padding:6px 0 0">${pixel(color)}</td>` +
-    `<td class="e-body" style="padding:0 0 12px;font-family:${FONT};font-size:16px;line-height:1.5;color:${C.body}">${text}</td></tr>`;
-
+export function pauseWarningEmail(v: PauseWarningEmail): EmailParts {
+  const subject = `😴 New articles for ${v.domain} pause on ${v.pauseOn}`;
   const rows =
-    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
-    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">New articles pause on ${esc(v.pauseOn)}</h1>` +
-    `<p class="e-body" style="margin:12px 0 0;font-size:17px;line-height:1.55;color:${C.body}">Nobody has opened the dashboard for <strong class="e-ink" style="color:${C.ink}">${esc(v.domain)}</strong> in almost two months. Sign in before then to keep them coming.</p>` +
-    `</td></tr>` +
-    `<tr><td class="e-pad" style="padding:24px 40px 0">${button(v.loginUrl, "Sign in to keep them coming")}</td></tr>` +
-    `<tr><td class="e-pad" style="padding:28px 40px 12px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
-    fact(C.green, "The articles already on your site stay up either way.") +
-    fact(C.violet, "If they do pause, signing in starts them again.") +
-    `</table></td></tr>` +
-    signoff(v.base, "One sign-in is all it takes, and I keep writing.", { href: v.loginUrl, label: "Sign in" });
-
-  return shell({
-    base: v.base,
-    title: `New articles for ${v.domain} pause on ${v.pauseOn}`,
-    preheader: `Sign in before ${v.pauseOn} to keep new articles coming for ${v.domain}.`,
-    hero: { src: EMAIL_ART.asleep, alt: "The DispatchSEO dispatcher dozing at his desk" },
-    rows,
-    note: `Sent because ${esc(v.domain)} is on the free plan and its dashboard has been quiet.`,
-  });
+    headline(`Articles pause on ${esc(v.pauseOn)} 😴`, `We haven't seen you in almost two months. Sign in once and I keep writing for ${bold(v.domain)}.`) +
+    block(button(v.loginUrl, "Sign in"), 24) +
+    block(`<p class="e-mute" style="margin:0;font-family:${FONT};font-size:14px;line-height:1.5;color:${C.mute};text-align:center">The articles already on your site stay up either way.</p>`, 14) +
+    GAP +
+    signoff(v.base, "One sign-in and I'm back at it.", { href: v.loginUrl, label: "Sign in" });
+  return {
+    subject,
+    text: `New articles for ${v.domain} pause on ${v.pauseOn} 😴\n\nSign in once before then and they keep coming:\n${v.loginUrl}\n\nThe articles already on your site stay up either way.\n\nDispatchSEO`,
+    html: shell({
+      base: v.base,
+      title: subject,
+      preheader: `Sign in once before then and they keep coming.`,
+      hero: { src: EMAIL_ART.asleep, alt: "The DispatchSEO dispatcher dozing at his desk" },
+      rows,
+      note: `Sent because ${esc(v.domain)} is on the free plan and its dashboard has been quiet.`,
+    }),
+  };
 }
 
-// ---- shared by the two good-news emails --------------------------------------
-
-/** An article as a card you can click: title, then its address. */
-function articleCard(title: string, url: string, line?: string): string {
-  const shown = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  return (
-    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd">` +
-    `<tr><td style="padding:16px 20px 18px;font-family:${FONT}">` +
-    `<a class="e-ink" href="${esc(url)}" target="_blank" style="display:block;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;color:${C.ink};text-decoration:none">${esc(title)}</a>` +
-    (line ? `<p class="e-body" style="margin:6px 0 0;font-size:14.5px;line-height:1.4;color:${C.body}">${line}</p>` : "") +
-    `<p class="e-mute" style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${C.mute};word-break:break-all">${esc(shown)}</p>` +
-    `</td></tr></table>`
-  );
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+export function pauseWarningHtml(v: PauseWarningEmail): string {
+  return pauseWarningEmail(v).html;
 }
 
 // ---- "Google is showing your article" (once per site) ------------------------
@@ -288,37 +316,34 @@ export type FirstImpressionsEmail = {
   dashboard: string;
 };
 
-export function firstImpressionsHtml(v: FirstImpressionsEmail): string {
-  const fact = (color: string, text: string) =>
-    `<tr><td valign="top" width="22" style="width:22px;padding:6px 0 0">${pixel(color)}</td>` +
-    `<td class="e-body" style="padding:0 0 12px;font-family:${FONT};font-size:16px;line-height:1.5;color:${C.body}">${text}</td></tr>`;
-
+export function firstImpressionsEmail(v: FirstImpressionsEmail): EmailParts {
+  const seen = plural(v.impressions, "time", "times");
+  const subject = `🔎 Google is showing your article on ${v.domain}`;
   const rows =
-    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
-    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">Google is showing your article</h1>` +
-    `<p class="e-body" style="margin:12px 0 0;font-size:17px;line-height:1.55;color:${C.body}">People searching on Google have seen it in their results <strong class="e-ink" style="color:${C.ink}">${esc(plural(v.impressions, "time", "times"))}</strong> so far.</p>` +
-    `</td></tr>` +
-    `<tr><td class="e-pad" style="padding:22px 40px 0">${articleCard(v.title, v.url)}</td></tr>` +
-    `<tr><td class="e-pad" style="padding:26px 40px 12px">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
-    fact(C.green, "That was the slow part. A new page often waits weeks before Google shows it to anyone.") +
-    fact(C.violet, "Clicks usually follow as the article moves up the results.") +
-    `</table></td></tr>` +
-    `<tr><td class="e-pad" style="padding:8px 40px 0">${button(v.dashboard, "See it in your dashboard")}</td></tr>` +
-    `<tr><td style="padding:16px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>` +
-    signoff(v.base, "That's the long wait over. I'll keep sending new articles for Google to find.", { href: v.dashboard, label: "Open your dashboard" });
-
-  return shell({
-    base: v.base,
-    title: `Google is showing your article on ${v.domain}`,
-    preheader: `${v.title} has come up in Google results ${plural(v.impressions, "time", "times")}.`,
-    hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
-    rows,
-    note: `You get this email once, the first time Google shows one of the articles on ${esc(v.domain)}.`,
-  });
+    headline("Google found your article 🔎", `People have seen it in search ${bold(seen)} so far. Clicks come next.`) +
+    block(articleCard(v.title, v.url), 22) +
+    block(button(v.dashboard, "See it in your dashboard")) +
+    GAP +
+    signoff(v.base, "The long wait is over. I'll keep them coming.", { href: v.dashboard, label: "Open your dashboard" });
+  return {
+    subject,
+    text: `Google is showing your article 🔎\n\n${v.title}\n${v.url}\n\nSeen in search ${seen} so far. Clicks come next.\n\nDispatchSEO · ${v.dashboard}`,
+    html: shell({
+      base: v.base,
+      title: subject,
+      preheader: `Seen in search ${seen} so far. Clicks come next.`,
+      hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+      rows,
+      note: `You get this email once, the first time Google shows an article on ${esc(v.domain)}.`,
+    }),
+  };
 }
 
-// ---- "Your month on <site>" (monthly, only with something to show) ---------
+export function firstImpressionsHtml(v: FirstImpressionsEmail): string {
+  return firstImpressionsEmail(v).html;
+}
+
+// ---- "Your <month>" (monthly, only with something to show) -----------------
 
 export type MonthlySummaryEmail = {
   base: string;
@@ -334,55 +359,63 @@ export type MonthlySummaryEmail = {
   dashboard: string;
 };
 
-export function monthlySummaryHtml(v: MonthlySummaryEmail): string {
+export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
   const tile = (n: number, label: string) =>
-    `<td class="e-step" valign="top" style="padding:0 6px 0 0;font-family:${FONT}">` +
+    // One row even on a phone: three short numbers fit, and a stack of
+    // tiles pushed the articles below the fold.
+    `<td valign="top" width="33%" style="padding:0 4px;font-family:${FONT}">` +
     `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd"><tr>` +
-    `<td style="padding:14px 16px">` +
-    `<p class="e-ink" style="margin:0;font-size:26px;line-height:1.1;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${n.toLocaleString("en-US")}</p>` +
+    `<td style="padding:12px 12px">` +
+    `<p class="e-ink" style="margin:0;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${n.toLocaleString("en-US")}</p>` +
     `<p class="e-mute" style="margin:4px 0 0;font-size:13px;line-height:1.35;color:${C.mute}">${label}</p>` +
     `</td></tr></table></td>`;
 
+  const g = v.google;
   const tiles =
     (v.published > 0 ? tile(v.published, v.published === 1 ? "new article" : "new articles") : "") +
-    (v.google
-      ? tile(v.google.impressions, v.google.impressions === 1 ? "time shown on Google" : "times shown on Google") +
-        (v.google.clicks > 0 ? tile(v.google.clicks, v.google.clicks === 1 ? "visit from Google" : "visits from Google") : "")
-      : "");
+    (g ? tile(g.impressions, g.impressions === 1 ? "view on Google" : "views on Google") : "") +
+    (g && g.clicks > 0 ? tile(g.clicks, g.clicks === 1 ? "visit from Google" : "visits from Google") : "");
 
-  const list = v.articles.map((a) => `<tr><td style="padding:0 0 10px">${articleCard(a.title, a.url)}</td></tr>`).join("");
-  const more = v.published - v.articles.length;
+  const shown = v.articles.slice(0, 3);
+  const list = shown.map((a) => `<tr><td style="padding:0 0 10px">${articleCard(a.title, a.url)}</td></tr>`).join("");
+  const more = v.published - shown.length;
+
+  const news = v.published > 0 ? plural(v.published, "new article", "new articles") : `${plural(g?.impressions ?? 0, "view", "views")} on Google`;
+  const subject = `📈 Your ${v.month}: ${news} on ${v.domain}`;
+  const googleLine = g ? `${plural(g.impressions, "view", "views")} on Google` + (g.clicks > 0 ? `, ${plural(g.clicks, "visit", "visits")}` : "") : "";
 
   const rows =
-    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
-    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">Your ${esc(v.month)} on ${esc(v.domain)}</h1>` +
-    `</td></tr>` +
-    `<tr><td class="e-pad" style="padding:22px 40px 0">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${tiles}</tr></table>` +
-    `</td></tr>` +
+    headline(`Your ${esc(v.month)} 📈`, `Here's how ${bold(v.domain)} did.`) +
+    block(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${tiles}</tr></table>`, 22) +
     (list
-      ? `<tr><td class="e-pad" style="padding:26px 40px 0;font-family:${FONT}">` +
-        `<p class="e-mute" style="margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${C.mute}">New on your site</p>` +
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${list}</table>` +
-        (more > 0 ? `<p class="e-mute" style="margin:2px 0 0;font-size:14px;color:${C.mute}">And ${esc(plural(more, "more", "more"))} in your dashboard.</p>` : "") +
-        `</td></tr>`
+      ? block(
+          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${list}</table>` +
+            (more > 0 ? `<p class="e-mute" style="margin:2px 0 0;font-family:${FONT};font-size:14px;color:${C.mute}">+ ${esc(plural(more, "more", "more"))} in your dashboard</p>` : ""),
+          22,
+        )
       : "") +
-    `<tr><td class="e-pad" style="padding:24px 40px 0">${button(v.dashboard, "Open your dashboard")}</td></tr>` +
-    `<tr><td style="padding:16px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>` +
-    signoff(v.base, v.published > 0 ? `That's ${v.month} filed. I'm already on the next ones.` : `No new articles in ${v.month}, but the older ones kept getting seen.`, {
-      href: v.dashboard,
-      label: "Open your dashboard",
-    });
+    block(button(v.dashboard, "Open your dashboard")) +
+    GAP +
+    signoff(v.base, `${v.month} filed. On to the next one!`, { href: v.dashboard, label: "Open your dashboard" });
 
-  const head = v.published > 0 ? plural(v.published, "new article", "new articles") : `${plural(v.google?.impressions ?? 0, "time", "times")} on Google`;
-  return shell({
-    base: v.base,
-    title: `${v.domain} in ${v.month}: ${head}`,
-    preheader: v.google
-      ? `${plural(v.published, "new article", "new articles")}, shown on Google ${plural(v.google.impressions, "time", "times")}.`
-      : `${plural(v.published, "new article", "new articles")} on ${v.domain}.`,
-    hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
-    rows,
-    note: `You get this once a month, and only when there's something to show.`,
-  });
+  return {
+    subject,
+    text:
+      `Your ${v.month} on ${v.domain} 📈\n\n` +
+      (v.published > 0 ? `${plural(v.published, "new article", "new articles")}:\n` + shown.map((a) => `- ${a.title}\n  ${a.url}`).join("\n") + "\n\n" : "") +
+      (googleLine ? `${googleLine}.\n\n` : "") +
+      `DispatchSEO · ${v.dashboard}`,
+    html: shell({
+      base: v.base,
+      title: subject,
+      preheader: googleLine ? `${googleLine}. Here's your recap.` : `Here's your recap for ${v.domain}.`,
+      hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+      rows,
+      note: `Once a month, only when there's something to show.`,
+    }),
+  };
+}
+
+export function monthlySummaryHtml(v: MonthlySummaryEmail): string {
+  return monthlySummaryEmail(v).html;
 }
