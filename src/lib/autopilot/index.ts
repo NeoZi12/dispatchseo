@@ -141,6 +141,12 @@ export async function runAutopilotPass(project: Project, now = new Date(), opts:
     .then((r) => { if (r) console.log(`[autopilot] ${project.slug}: publishing: ${r}`); })
     .catch((e) => console.warn(`[autopilot] ${project.slug}: publishing check failed: ${e instanceof Error ? e.message : String(e)}`));
   await reprobeRewriteWeekly(project, now).catch(() => null);
+  // Review is a paid option: a free site still set to it publishes what it
+  // held (article-review.ts). Never fatal.
+  await import("@/lib/article-review")
+    .then((m) => m.releaseFreeReviews(project))
+    .then((n) => { if (n) console.log(`[autopilot] ${project.slug}: released ${n} held article(s), free plan publishes automatically`); })
+    .catch((e) => console.warn(`[autopilot] ${project.slug}: held articles not released: ${e instanceof Error ? e.message : String(e)}`));
 
   const researched = Boolean(research && !("skipped" in research));
   // The visible queue is topped up from the backlog before the writer looks

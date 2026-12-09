@@ -5,6 +5,7 @@ import { blockedReason, publishDraftNow, publishRoute } from "@/lib/job-handlers
 import { repoIsNotTheSite } from "@/lib/repo-site-check";
 import type { OwnerResult } from "@/lib/article-owner";
 import { notifyArticleReady } from "@/lib/review-email";
+import { isFreeProject } from "@/lib/billing";
 
 // Review before publishing (migration 0089). The owner picks it once, in
 // setup's Publishing step or later in Settings; the default stays what every
@@ -43,6 +44,28 @@ export function reviewsArticles(p: Pick<Project, "publish_mode">): boolean {
   return p.publish_mode === "review";
 }
 
+/** What the writer acts on: review is a paid plan's option. A free site's
+ *  articles always go out on passing the gate (owner rule 2026-12-09: two
+ *  free sites chose review and their first articles waited for weeks, read
+ *  by nobody), including a site that chose review on a paid plan and is on
+ *  the free plan now. */
+export async function reviewsArticlesNow(p: Pick<Project, "id" | "publish_mode">): Promise<boolean> {
+  if (!reviewsArticles(p)) return false;
+  return !(await isFreeProject(p.id));
+}
+
+/** A free site still set to review (chosen before 2026-12-09, or on a paid
+ *  plan since ended): set to automatic, and every article it held goes out.
+ *  Daily (autopilot pass). Returns how many were released. */
+export async function releaseFreeReviews(project: Project): Promise<number> {
+  if (!reviewsArticles(project) || !(await isFreeProject(project.id))) return 0;
+  await db().from("projects").update({ publish_mode: "auto" }).eq("id", project.id).eq("publish_mode", "review");
+  const held = await listAwaitingReview(project.id);
+  let released = 0;
+  for (const a of held) if ((await approveArticle({ ...project, publish_mode: "auto" }, a.id)).ok) released++;
+  return released;
+}
+
 /** Can an article actually reach this site right now? publishRoute() says
  *  "repo" for a connected repository even when that repository isn't the
  *  site's code (repo-site-check.ts) - the repo publish parks such an article
@@ -56,6 +79,9 @@ export function canPublishNow(project: Project): boolean {
 
 export async function setPublishMode(project: Pick<Project, "id">, mode: PublishMode): Promise<{ ok: true } | { ok: false; error: string }> {
   if (mode !== "auto" && mode !== "review") return { ok: false, error: "Pick automatic or review." };
+  if (mode === "review" && (await isFreeProject(project.id))) {
+    return { ok: false, error: "Reading each article before it goes out comes with a paid plan. On the free plan, articles publish as soon as they pass our checks." };
+  }
   const { error } = await db().from("projects").update({ publish_mode: mode }).eq("id", project.id);
   if (error) return { ok: false, error: `Couldn't save that: ${error.message}` };
   return { ok: true };
@@ -215,7 +241,7 @@ export async function discardReviewArticle(project: Pick<Project, "id">, draftId
  *  parked for review (or already there); the job stops. "accepted" and
  *  "finished" are never touched: those are already approved. */
 export async function parkForReviewIfDue(project: Project, draftId: string): Promise<boolean> {
-  if (!reviewsArticles(project)) return false;
+  if (!(await reviewsArticlesNow(project))) return false;
   // Still nowhere to go (a repo that isn't the site): the publish handler
   // parks it again and the dashboard says why; review would be a dead end.
   if (!canPublishNow(project)) return false;

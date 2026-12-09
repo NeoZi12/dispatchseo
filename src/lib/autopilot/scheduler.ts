@@ -19,7 +19,7 @@ import { firstTryGraceRunIdFor, monthAllowanceWithCount, ourFailure, paceToday, 
 import { readResearchState } from "@/lib/keyword-research-cache";
 import { rampFor } from "./ramp";
 import { pauseWriter } from "./pause";
-import { countAwaitingReview, MAX_WAITING_FOR_REVIEW, reviewsArticles } from "@/lib/article-review";
+import { countAwaitingReview, MAX_WAITING_FOR_REVIEW, reviewsArticlesNow } from "@/lib/article-review";
 import { afterQuiet, QUIET_DAY_SKIP, quietUntil } from "@/lib/quiet-days";
 import { rescueNearMiss, type RescueOutcome } from "./rescue";
 
@@ -195,7 +195,7 @@ export async function runScheduler(
   // and every further article is spend that never reaches the site. The
   // next one starts as soon as they publish or drop one. A quiet skip, not
   // a fault - it is the owner's pace, not a breakage.
-  if (reviewsArticles(project)) {
+  if (await reviewsArticlesNow(project)) {
     const waiting = await countAwaitingReview(project.id);
     if (waiting >= MAX_WAITING_FOR_REVIEW) return { skipped: `waiting on the owner: ${waiting} articles ready for review` };
   }

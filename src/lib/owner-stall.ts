@@ -120,14 +120,16 @@ export async function stallsFor(projectIds: string[], hasActivePlan: (ownerId: s
 /** Still in setup: the step resolveSetupStage would show them, in its order. */
 function inSetup(s: SiteRow, evs: EventRow[], claimed: boolean, paid: boolean): Stall {
   const them = (step: string, detail: string | null = null): Stall => ({ step, detail, waitingOn: "them", since: s.created_at });
-  if (s.publish_mode === null) {
-    if (paid || evs.some((e) => e.event === "free_plan_chosen")) return them("Auto-publish or review question");
+  // Since 2026-12-09 a new site starts on the free plan with no plan step,
+  // and only a paid plan is asked "automatic or review". A plan step is
+  // left only for someone who picked a paid plan and did not pay.
+  if (s.publish_mode === null && paid) return them("Auto-publish or review question");
+  if (s.publish_mode === null && !paid) {
     const checkout = evs.find((e) => e.event === "checkout_started");
-    if (checkout) {
+    if (checkout && !evs.some((e) => e.event === "free_plan_chosen")) {
       const tier = typeof checkout.props?.tier === "string" ? checkout.props.tier : "a paid plan";
       return them("Choose a plan", `Opened ${tier} checkout, didn't pay`);
     }
-    return them("Choose a plan");
   }
   if (!s.github_repo) return them(s.github_installation_id ? "GitHub: pick the repository" : "Connect GitHub");
   if (!s.google) return them("Connect Google");

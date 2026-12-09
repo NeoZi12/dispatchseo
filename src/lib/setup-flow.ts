@@ -890,9 +890,13 @@ export async function resolveSetupStage(urlPick: PaidPlanPick | null = null, sit
   // While the free plan is closed, Starter is the card preselected (and a
   // stale "free" pick from before it closed counts for nothing).
   const fallback: PaidPlanPick | null = freeOpen ? null : { tier: "starter", interval: "month" };
-  const chosenFree = pick?.tier === "free" && freeOpen;
+  // Free is what a new site starts on (owner rule 2026-12-09: three of
+  // seventeen free signups left at the plan cards without picking). The
+  // plan step is only for someone who picked a paid plan (the pricing page)
+  // or while the free plan is closed; upgrading is on the dashboard.
+  const chosenFree = freeOpen && !paidPick(pick);
   const preselect = paidPick(pick) ?? fallback;
-  const base = { user, site, project: null, sub: null, checkoutPlan: billing && !chosenFree ? preselect : null, planStep: billing, freeOpen, legacy: false };
+  const base = { user, site, project: null, sub: null, checkoutPlan: billing && !chosenFree ? preselect : null, planStep: billing && !chosenFree, freeOpen, legacy: false };
   if (!user) return { ...base, stage: "address" };
 
   const [sub, mine] = await Promise.all([getSubscription(user.id), scopedProjects()]);
@@ -921,7 +925,9 @@ export async function resolveSetupStage(urlPick: PaidPlanPick | null = null, sit
   // once, right after the plan, so it is settled long before the first
   // article finishes. Strictly null: a DB without migration 0089 reads the
   // column as undefined, and asking there would ask forever.
-  if (project.publish_mode === null && !state.legacy) return { ...state, stage: "publishing" };
+  // Not on the free plan: review is a paid option, and null reads as
+  // automatic (article-review.ts reviewsArticles).
+  if (project.publish_mode === null && !state.legacy && active) return { ...state, stage: "publishing" };
   if (!project.github_repo) return { ...state, stage: "github" };
   if (!project.gsc_oauth_refresh_token) return { ...state, stage: "google" };
   return { ...state, stage: "done" };

@@ -712,7 +712,9 @@ Settings.
 - **`review`**: every finished article stops in status `review`, the owner
   gets an email with a link to it, and nothing reaches the site until
   `approve_draft` (or the dashboard's Publish). `discard_draft` drops one.
-  While 3 articles wait, the writer starts no new one.
+  While 3 articles wait, the writer starts no new one. Paid plans only: on
+  the free plan `review` is refused, and a free site still set to it is
+  switched to `auto` with its waiting articles published.
 
 Switching to `auto` never publishes articles that are already waiting; they
 still need `approve_draft`. Switching to `review` holds articles finished from

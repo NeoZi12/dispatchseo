@@ -715,6 +715,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "If your site's very first article doesn't pass our quality checks, we now try again the next day with a fresh article, and the failed one doesn't count toward your month. Before, you waited until the next scheduled article, which on the free plan could be two weeks." },
   { kind: "improved", text: "More sites can use DispatchSEO. If your site is plain HTML, or built with Astro, Vite, Hugo, Jekyll or a Next.js static export and hosted somewhere like Cloudflare Pages or GitHub Pages, your articles now go into your repository as ready-made pages, and your host publishes them like the rest of your site. Before, setup had to turn these sites away." },
   { kind: "fixed", text: "When a site's blog stops reaching its own address, DispatchSEO now notices on its daily check and sets the blog up again by itself." },
+  { kind: "improved", text: "Setup is shorter on the free plan: no plan screen and no publishing question. A new site starts free and its articles go out as soon as they pass our checks. Reading each article before it's published is now part of the paid plans." },
 ];
 
 // Newest first. The head of this list is what the banner announces.

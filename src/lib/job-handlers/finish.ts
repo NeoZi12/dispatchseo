@@ -6,7 +6,7 @@ import { finishArticle, schemaScript } from "@/lib/article-render";
 import { enqueue } from "@/lib/jobs";
 import { dryDraftBlocked, parkDryDraft } from "./dry-guard";
 import type { Job } from "@/lib/jobs";
-import { canPublishNow, REVIEW_STATUS, reviewsArticles } from "@/lib/article-review";
+import { canPublishNow, REVIEW_STATUS, reviewsArticlesNow } from "@/lib/article-review";
 import { notifyArticleReady } from "@/lib/review-email";
 
 // Turns an accepted draft into a page that is ready to go out.
@@ -209,7 +209,7 @@ export async function runFinishJob(job: Job): Promise<void> {
   // article takes the normal path, the repo publish parks it, and the
   // wrong-repo card shows - it comes back for review once the right repo is
   // connected (the publish job's parkForReviewIfDue).
-  const review = publishes && reviewsArticles(project) && canPublishNow(project);
+  const review = publishes && canPublishNow(project) && (await reviewsArticlesNow(project));
 
   // Compare-and-swap on the status read above: a discard, or the owner's
   // Publish, that landed while this rendered wins, and this run stops.
