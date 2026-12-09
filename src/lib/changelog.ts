@@ -718,6 +718,9 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "fixed", text: "When a site's blog stops reaching its own address, DispatchSEO now notices on its daily check and sets the blog up again by itself." },
   { kind: "improved", text: "Setup is shorter on the free plan: no plan screen and no publishing question. A new site starts free and its articles go out as soon as they pass our checks. Reading each article before it's published is now part of the paid plans." },
   { kind: "improved", text: "On a Lovable site, the \"Open Lovable\" button that asks you to press Publish now opens your own project, not Lovable's home page." },
+  { kind: "improved", text: "A new site's Overview no longer opens on a zero over an empty box. Until Google shows your site in a search, it shows the road to your first visitor instead: what has happened so far with its date, where you are now, and what usually comes next. Beside it is how many people search Google each month for the topics picked for your site." },
+  { kind: "improved", text: "If Google is showing your site but nobody has clicked yet, the Overview's big chart now shows the times you showed up, so it opens on a number that is moving. It goes back to people from Google on your first click." },
+  { kind: "improved", text: "The sidebar now shows who you're signed in as, under Log out: your name if you signed in with Google or GitHub, otherwise your email." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
