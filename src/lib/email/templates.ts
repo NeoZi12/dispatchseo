@@ -21,6 +21,11 @@ export const EMAIL_ART = {
   mark: "/dispatch-mark.png",
 } as const;
 
+/** The sender line at the foot of every owner email: who sent it and where
+ *  to reach them. Same operator as the terms (src/app/terms/page.tsx). */
+const SENDER = "Sent by DispatchSEO, run by Neo Zino, Israel";
+const SUPPORT = "support@dispatchseo.com";
+
 const FONT = `'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif`;
 
 // Light baseline (inline) and the dark overrides (the <style> block).
@@ -105,7 +110,7 @@ function signoff(base: string, quote: string, link: { href: string; label: strin
 }
 
 /** The page around every email: preheader, brand line, the card, the note. */
-function shell(v: { base: string; title: string; preheader: string; hero: { src: string; alt: string }; rows: string; note: string }): string {
+function shell(v: { base: string; title: string; preheader: string; hero: { src: string; alt: string }; rows: string; note: string; stopUrl?: string | null }): string {
   const mark = asset(v.base, EMAIL_ART.mark);
   return (
     `<!doctype html><html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head>` +
@@ -134,6 +139,12 @@ function shell(v: { base: string; title: string; preheader: string; hero: { src:
     `</table></td></tr>` +
     // the note under the card
     `<tr><td class="e-mute" align="center" style="padding:20px 24px 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${C.mute}">${v.note}</td></tr>` +
+    // Who sent it, and how to reach us (anti-spam laws ask for both); the
+    // optional emails add their stop link (email-stop.ts).
+    `<tr><td class="e-mute" align="center" style="padding:8px 24px 0;font-family:${FONT};font-size:12px;line-height:1.6;color:${C.mute}">` +
+    `${esc(SENDER)} &middot; <a class="e-link" href="mailto:${SUPPORT}" style="color:${C.mute};text-decoration:underline">${SUPPORT}</a>` +
+    (v.stopUrl ? ` &middot; <a class="e-link" href="${esc(v.stopUrl)}" target="_blank" style="color:${C.mute};text-decoration:underline">Stop these updates</a>` : "") +
+    `</td></tr>` +
     `</table></td></tr></table></body></html>`
   );
 }
@@ -190,7 +201,18 @@ const bold = (s: string) => `<strong class="e-ink" style="color:${C.ink}">${esc(
 
 /** Subject + preheader + plain-text body, kept beside the HTML so the three
  *  can't drift apart. Senders pass these straight to Resend. */
-export type EmailParts = { subject: string; text: string; html: string };
+export type EmailParts = { subject: string; text: string; html: string; headers?: Record<string, string> };
+
+/** One-click unsubscribe headers (RFC 8058) for the optional emails, so
+ *  Gmail and Apple Mail can show their own "Unsubscribe" button. */
+function stopHeaders(stopUrl: string | null | undefined): Record<string, string> | undefined {
+  return stopUrl ? { "List-Unsubscribe": `<${stopUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : undefined;
+}
+
+/** The plain-text twin of the footer. */
+function textFooter(stopUrl?: string | null): string {
+  return `\n\n--\n${SENDER} · ${SUPPORT}` + (stopUrl ? `\nStop these updates: ${stopUrl}` : "");
+}
 
 // ---- "Your first article is live" -------------------------------------------
 
@@ -216,7 +238,7 @@ export function firstArticleEmail(v: FirstArticleEmail): EmailParts {
     signoff(v.base, "First one filed. More on the way!", { href: v.dashboard, label: "Open your dashboard" });
   return {
     subject,
-    text: `Your first article is live on ${v.domain} 🎉\n\n${v.title}\n${v.url}\n\nGoogle usually finds new pages within a few weeks.\n\nDispatchSEO · ${v.dashboard}`,
+    text: `Your first article is live on ${v.domain} 🎉\n\n${v.title}\n${v.url}\n\nGoogle usually finds new pages within a few weeks.\n\nYour dashboard: ${v.dashboard}` + textFooter(),
     html: shell({
       base: v.base,
       title: subject,
@@ -256,7 +278,7 @@ export function reviewReadyEmail(v: ReviewReadyEmail): EmailParts {
     signoff(v.base, "Written and waiting. You say go.", { href: v.link, label: "Open the article" });
   return {
     subject,
-    text: `${v.first ? "Your first article" : "A new article"} for ${v.domain} is ready 👀\n\n${v.title}\nReview and publish: ${v.link}\n\nNothing goes live until you hit Publish.\n\nDispatchSEO`,
+    text: `${v.first ? "Your first article" : "A new article"} for ${v.domain} is ready 👀\n\n${v.title}\nReview and publish: ${v.link}\n\nNothing goes live until you hit Publish.` + textFooter(),
     html: shell({
       base: v.base,
       title: subject,
@@ -288,7 +310,7 @@ export function pauseWarningEmail(v: PauseWarningEmail): EmailParts {
     signoff(v.base, "One sign-in and I'm back at it.", { href: v.loginUrl, label: "Sign in" });
   return {
     subject,
-    text: `New articles for ${v.domain} pause on ${v.pauseOn} 😴\n\nSign in once before then and they keep coming:\n${v.loginUrl}\n\nThe articles already on your site stay up either way.\n\nDispatchSEO`,
+    text: `New articles for ${v.domain} pause on ${v.pauseOn} 😴\n\nSign in once before then and they keep coming:\n${v.loginUrl}\n\nThe articles already on your site stay up either way.` + textFooter(),
     html: shell({
       base: v.base,
       title: subject,
@@ -314,27 +336,32 @@ export type FirstImpressionsEmail = {
   /** How many times Google has shown it so far. */
   impressions: number;
   dashboard: string;
+  stopUrl?: string | null;
 };
 
 export function firstImpressionsEmail(v: FirstImpressionsEmail): EmailParts {
+  // Impressions are times Google SHOWED it, not times anyone looked: say
+  // "shown", never "seen" or "views".
   const seen = plural(v.impressions, "time", "times");
   const subject = `🔎 Google is showing your article on ${v.domain}`;
   const rows =
-    headline("Google found your article 🔎", `People have seen it in search ${bold(seen)} so far. Clicks come next.`) +
+    headline("Google found your article 🔎", `Google has shown it in search ${bold(seen)} so far. Clicks come next.`) +
     block(articleCard(v.title, v.url), 22) +
     block(button(v.dashboard, "See it in your dashboard")) +
     GAP +
     signoff(v.base, "The long wait is over. I'll keep them coming.", { href: v.dashboard, label: "Open your dashboard" });
   return {
     subject,
-    text: `Google is showing your article 🔎\n\n${v.title}\n${v.url}\n\nSeen in search ${seen} so far. Clicks come next.\n\nDispatchSEO · ${v.dashboard}`,
+    text: `Google is showing your article 🔎\n\n${v.title}\n${v.url}\n\nShown in search ${seen} so far. Clicks come next.\n\nYour dashboard: ${v.dashboard}` + textFooter(v.stopUrl),
+    headers: stopHeaders(v.stopUrl),
     html: shell({
       base: v.base,
       title: subject,
-      preheader: `Seen in search ${seen} so far. Clicks come next.`,
+      preheader: `Shown in search ${seen} so far. Clicks come next.`,
       hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
       rows,
       note: `You get this email once, the first time Google shows an article on ${esc(v.domain)}.`,
+      stopUrl: v.stopUrl,
     }),
   };
 }
@@ -357,6 +384,7 @@ export type MonthlySummaryEmail = {
   /** Search Console totals over every article we wrote; null = no data. */
   google: { impressions: number; clicks: number } | null;
   dashboard: string;
+  stopUrl?: string | null;
 };
 
 export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
@@ -373,16 +401,18 @@ export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
   const g = v.google;
   const tiles =
     (v.published > 0 ? tile(v.published, v.published === 1 ? "new article" : "new articles") : "") +
-    (g ? tile(g.impressions, g.impressions === 1 ? "view on Google" : "views on Google") : "") +
-    (g && g.clicks > 0 ? tile(g.clicks, g.clicks === 1 ? "visit from Google" : "visits from Google") : "");
+    (g ? tile(g.impressions, g.impressions === 1 ? "time shown on Google" : "times shown on Google") : "") +
+    (g && g.clicks > 0 ? tile(g.clicks, g.clicks === 1 ? "click from Google" : "clicks from Google") : "");
 
   const shown = v.articles.slice(0, 3);
   const list = shown.map((a) => `<tr><td style="padding:0 0 10px">${articleCard(a.title, a.url)}</td></tr>`).join("");
   const more = v.published - shown.length;
 
-  const news = v.published > 0 ? plural(v.published, "new article", "new articles") : `${plural(g?.impressions ?? 0, "view", "views")} on Google`;
-  const subject = `📈 Your ${v.month}: ${news} on ${v.domain}`;
-  const googleLine = g ? `${plural(g.impressions, "view", "views")} on Google` + (g.clicks > 0 ? `, ${plural(g.clicks, "visit", "visits")}` : "") : "";
+  const subject =
+    v.published > 0
+      ? `📈 Your ${v.month}: ${plural(v.published, "new article", "new articles")} on ${v.domain}`
+      : `📈 Your ${v.month} on ${v.domain}: shown on Google ${plural(g?.impressions ?? 0, "time", "times")}`;
+  const googleLine = g ? `Shown on Google ${plural(g.impressions, "time", "times")}` + (g.clicks > 0 ? `, ${plural(g.clicks, "click", "clicks")}` : "") : "";
 
   const rows =
     headline(`Your ${esc(v.month)} 📈`, `Here's how ${bold(v.domain)} did.`) +
@@ -404,7 +434,9 @@ export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
       `Your ${v.month} on ${v.domain} 📈\n\n` +
       (v.published > 0 ? `${plural(v.published, "new article", "new articles")}:\n` + shown.map((a) => `- ${a.title}\n  ${a.url}`).join("\n") + "\n\n" : "") +
       (googleLine ? `${googleLine}.\n\n` : "") +
-      `DispatchSEO · ${v.dashboard}`,
+      `Your dashboard: ${v.dashboard}` +
+      textFooter(v.stopUrl),
+    headers: stopHeaders(v.stopUrl),
     html: shell({
       base: v.base,
       title: subject,
@@ -412,6 +444,7 @@ export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
       hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
       rows,
       note: `Once a month, only when there's something to show.`,
+      stopUrl: v.stopUrl,
     }),
   };
 }

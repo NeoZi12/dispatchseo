@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { firstImpressionsEmail, monthlySummaryEmail, type EmailParts } from "./email/templates";
+import { goodNewsStopped, stopUrl } from "./email-stop";
 import { captureServer } from "./posthog-server";
 import { publishTarget, writerMode, type Project } from "./projects";
 import { sitePath } from "./site-root";
@@ -12,6 +13,9 @@ import { sitePath } from "./site-root";
 //  - "Your <month> on <site>": once a month, and only when there is something
 //    to show (a new article, or our articles seen on Google). A quiet month
 //    sends nothing.
+//
+// Both carry a "Stop these updates" link and the one-click List-Unsubscribe
+// header (email-stop.ts); an owner who used either gets neither again.
 //
 // Good news only. Neither email ever asks the owner to fix or connect
 // anything (the never-email-users-to-fix rule): a site without Search Console
@@ -121,6 +125,7 @@ export async function checkFirstImpressions(project: Site, today = new Date()): 
     if (!canEmail(project)) return "skipped: no sender, owner or hosted writer";
     if (!articlesReachable(project)) return "skipped: blog not live yet";
     if (await recorded("first_impressions_noted", project.id)) return "done before";
+    if (await goodNewsStopped(project.owner_user_id)) return "owner stopped these emails";
 
     const articles = await liveArticles(project.id);
     if (!articles?.size) return "skipped: no live articles";
@@ -161,7 +166,7 @@ export async function checkFirstImpressions(project: Site, today = new Date()): 
     const dashboard = await backendBaseUrl();
     const domain = siteName(project);
     const seen = plural(impressions, "time", "times");
-    const sent = await send(to, firstImpressionsEmail({ base: dashboard, domain, title: article.title, url: article.url, impressions, dashboard }), project.slug);
+    const sent = await send(to, firstImpressionsEmail({ base: dashboard, domain, title: article.title, url: article.url, impressions, dashboard, stopUrl: stopUrl(dashboard, project.owner_user_id) }), project.slug);
     if (!sent) return "send failed, retrying tomorrow";
     await captureServer(project.owner_user_id, "first_impressions_noted", { project_id: project.id, emailed: true, first_date: firstDate });
     return `sent (${seen})`;
@@ -195,6 +200,7 @@ export async function maybeSendMonthlySummary(project: Site, now = new Date()): 
     const month = start.toISOString().slice(0, 7);
     const monthName = start.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
     if (await recorded("monthly_summary_emailed", project.id, month)) return "done before";
+    if (await goodNewsStopped(project.owner_user_id)) return "owner stopped these emails";
 
     const { data: fresh, error: freshErr } = await db()
       .from("article_drafts")
@@ -238,7 +244,7 @@ export async function maybeSendMonthlySummary(project: Site, now = new Date()): 
 
     const sent = await send(
       to,
-      monthlySummaryEmail({ base: dashboard, domain, month: monthName, articles: list, published: published.length, google, dashboard }),
+      monthlySummaryEmail({ base: dashboard, domain, month: monthName, articles: list, published: published.length, google, dashboard, stopUrl: stopUrl(dashboard, project.owner_user_id) }),
       project.slug,
     );
     if (!sent) return "send failed, retrying tomorrow";

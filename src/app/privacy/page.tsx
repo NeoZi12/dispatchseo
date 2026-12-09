@@ -30,7 +30,7 @@ export const metadata: Metadata = {
   description: "What data DispatchSEO collects, how it is used, and how to remove it.",
 };
 
-const EFFECTIVE = "November 8, 2026";
+const EFFECTIVE = "December 9, 2026";
 const CONTACT = "privacy@dispatchseo.com";
 
 // The controller's identity is mandatory under GDPR Art. 13(1)(a) and Israeli
@@ -205,9 +205,13 @@ export default function PrivacyPage() {
           <Term>Account data.</Term> Your email address and, if you sign in with Google, the
           basic profile Google shares for sign-in (name, email, avatar). Signing in never
           asks for access to your Google data - that is a separate, optional consent described
-          further down. We use this to run your account and to send service messages such as
-          setup and failure alerts. <Term>Legal basis:</Term> performance of our contract with
-          you.
+          further down. We use this to run your account and to email you about it: service
+          messages (your first article is live, an article is waiting for your review, new
+          articles on the free plan are about to pause) and progress updates (the first time
+          Google shows one of your articles, and a monthly recap of what went up and how often
+          Google showed it). Every progress update has a link to stop them, and stopping them
+          changes nothing else about your account. <Term>Legal basis:</Term> performance of our
+          contract with you.
         </p>
 
         <p>
