@@ -17,6 +17,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { db } from "@/lib/db";
+import { nameFromDomain } from "@/lib/setup-flow";
 import { dashboardAuth } from "@/lib/auth-gate";
 import { isCloudMode } from "@/lib/cloud";
 import { currentUser } from "@/lib/cloud-auth";
@@ -56,18 +57,6 @@ async function distinctId(project: Project): Promise<string> {
 
 export type CreateSiteState = { ok: true; slug: string } | { error: string } | null;
 
-/** "acme.com" -> "Acme", "www.my-shop.co.uk" -> "My-shop". The name is only a
- *  label (renameable on Settings); the domain is what everything keys on. */
-function nameFromDomain(domain: string): string {
-  const labels = domain.replace(/^www\./, "").split(".").filter(Boolean);
-  if (labels.length > 1) labels.pop(); // the TLD
-  // A second-level registry label under a country TLD (co.uk, com.au, ...).
-  if (labels.length > 1 && /^(co|com|org|net|gov|ac|edu)$/.test(labels[labels.length - 1])) {
-    labels.pop();
-  }
-  const base = labels.join(".") || domain;
-  return base.charAt(0).toUpperCase() + base.slice(1);
-}
 
 /** The `site` step: ONLY the domain is asked (decision 4). Site kind and AI
  *  come from the form when the owner opened "change", else from the latest

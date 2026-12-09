@@ -373,7 +373,10 @@ export function FirstArticleWait({ siteName, progress: p, estimate = "usually 20
         ) : null}
       </section>
 
-      {blocked ? null : (
+      {/* Only once the blog answers: before the launch's first pass a Lovable
+          site has no Publish ask yet, and this said "nothing else to do,
+          ever" for a minute before the card asked for that click. */}
+      {blocked || p.blog !== "done" ? null : (
       <p className={cx("mt-4 flex items-center gap-2 rounded-2xl border border-line-soft bg-surface px-4 py-3 text-[14px] text-ink-muted", s.riseIn)} style={{ "--d": "300ms" } as React.CSSProperties}>
         <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ok-soft text-ok">
           <Check className="h-3.5 w-3.5" />

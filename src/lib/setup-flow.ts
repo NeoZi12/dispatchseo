@@ -32,6 +32,7 @@ import { PROJECT_COOKIE } from "./active-project";
 import { reportCronRun } from "./cron-alerts";
 import { DEFAULT_PROJECT_ID, getProjectBySlug, writerMode, type Project } from "./projects";
 import { scopedProjects } from "./active-project";
+import { parse as parseDomain } from "tldts";
 import { cleanDomain, isValidDomain } from "./domain";
 import { detectPlatform, labelFor, type Platform } from "./site-platform";
 import { verdictFor } from "./qualifier";
@@ -556,10 +557,12 @@ export async function freeProjectSlug(domain: string): Promise<string> {
 /** "acme.com" -> "Acme". A label only, renameable on Settings. (Same rule as
  *  the setup path's nameFromDomain in app/setup-actions.ts.) */
 export function nameFromDomain(domain: string): string {
-  const labels = domain.replace(/^www\./, "").split(".").filter(Boolean);
-  if (labels.length > 1) labels.pop();
-  if (labels.length > 1 && /^(co|com|org|net|gov|ac|edu)$/.test(labels[labels.length - 1])) labels.pop();
-  const base = labels.join(".") || domain;
+  const bare = domain.replace(/^www\./, "");
+  // The whole public suffix comes off, platform ones included (Public Suffix
+  // List, private section): "bakery.lovable.app" was named
+  // "Bakery.lovable" when only the last label was dropped.
+  const suffix = parseDomain(bare, { allowPrivateDomains: true }).publicSuffix;
+  const base = (suffix && bare.length > suffix.length + 1 && bare.endsWith(`.${suffix}`) ? bare.slice(0, -(suffix.length + 1)) : bare) || domain;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
