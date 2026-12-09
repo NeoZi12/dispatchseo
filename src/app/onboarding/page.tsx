@@ -407,6 +407,8 @@ async function cloudSetupFlow(params: OnboardingParams) {
         ? { kind: "refused", platform: "taken" }
         : s.site.noPage
         ? { kind: "refused", platform: "no-page" }
+        : s.site.lovableOld
+        ? { kind: "refused", platform: "lovable-old", final: true }
         : s.site.unproven && !s.site.override
         ? { kind: "unknown" }
         : !s.site.ok

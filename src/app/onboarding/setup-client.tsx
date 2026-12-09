@@ -48,6 +48,9 @@ const isNoPage = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-
 /** "no-repo" too: the check couldn't tell how the site is built, asked, and
  *  the owner said its code is not in a GitHub repo. */
 const isNoRepo = (v: SiteVerdict) => v.kind === "refused" && v.platform === "no-repo";
+/** "lovable-old" too: a Lovable project on Lovable's older setup, which
+ *  shows nothing we add until the owner upgrades it in Lovable. */
+const isLovableOld = (v: SiteVerdict) => v.kind === "refused" && v.platform === "lovable-old";
 /** "moved:<host>" too: the address sends visitors on to <host> (a Lovable
  *  site's lovable.app address once a custom domain is primary). The field
  *  switches to <host> and checks that instead. */
@@ -59,6 +62,7 @@ function lineFor(v: SiteVerdict, signedIn: boolean): string {
   if (isTaken(v)) return "You've started this one before. Sign in and we pick it up from there.";
   if (isNoPage(v)) return "Hm. There's no page at that address.";
   if (isNoRepo(v)) return "Ah. Then this one I can't write for, sorry.";
+  if (isLovableOld(v)) return "Almost. Your Lovable project needs one upgrade first.";
   if (v.kind === "refused") return "Ah. This one I can't write for, sorry.";
   if (v.kind === "ok") return okLine(v);
   if (v.kind === "unknown") return "I couldn't tell how it's built. Is its code on GitHub?";
@@ -397,7 +401,7 @@ export function SetupClient(props: {
             onSubmit={() => void addressContinue()}
             onOverride={() => void overrideCheck()}
             onAnswer={(onGithub) => void answerRepo(onGithub)}
-            verdict={isTaken(verdict) || isNoPage(verdict) || isNoRepo(verdict) || movedTo(verdict) ? { kind: "idle" } : verdict}
+            verdict={isTaken(verdict) || isNoPage(verdict) || isNoRepo(verdict) || isLovableOld(verdict) || movedTo(verdict) ? { kind: "idle" } : verdict}
             busy={busy}
           />
           {isNoRepo(verdict) ? (
@@ -411,6 +415,27 @@ export function SetupClient(props: {
                 className="mt-2 cursor-pointer text-[13.5px] text-ink-muted underline decoration-line underline-offset-4 hover:text-ink disabled:opacity-50"
               >
                 Actually, its code is on GitHub - continue
+              </button>
+            </div>
+          ) : null}
+          {isLovableOld(verdict) ? (
+            <div className="mt-4 rounded-xl border border-warn/30 bg-warn-soft px-4 py-3 text-[14.5px] leading-relaxed text-ink">
+              <p className="font-medium">Upgrade your Lovable project first.</p>
+              <p className="mt-1 text-ink-muted">
+                {domain} runs on Lovable&apos;s older setup, which can&apos;t show a blog we add. In Lovable, open your project&apos;s settings, choose &ldquo;Migrate to TanStack Start&rdquo; under Project actions, and
+                press Publish when it finishes. Lovable charges credits for the upgrade (
+                <a href="https://docs.lovable.dev/features/upgrade-to-tanstack-start" target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-line underline-offset-4">
+                  how it works
+                </a>
+                ).
+              </p>
+              <button
+                type="button"
+                onClick={() => void check(domain)}
+                disabled={busy}
+                className="mt-2 cursor-pointer text-[13.5px] text-ink-muted underline decoration-line underline-offset-4 hover:text-ink disabled:opacity-50"
+              >
+                I&apos;ve upgraded it, check again
               </button>
             </div>
           ) : null}

@@ -82,6 +82,10 @@ export type SetupSite = {
    *  address step asks "is its code in a GitHub repo?" and `ok` stays false
    *  until the owner says yes (which sets `override`). */
   unproven?: boolean;
+  /** A Lovable project on Lovable's older setup, served by Lovable: nothing
+   *  we add can show there until the owner upgrades it in Lovable. Refused
+   *  with that advice, and never overridable. */
+  lovableOld?: boolean;
   at: number;
 };
 
@@ -425,11 +429,12 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
     return { verdict: { kind: "unknown" }, site: { domain, platform: "unreachable", host: null, framework: null, hasBlog: false, ok: false, unproven: true, at: Date.now() } };
   }
   try {
-    const [result, extra, home, moved] = await Promise.all([
+    const [result, extra, home, moved, lovable] = await Promise.all([
       detectPlatform(domain),
       hostAndBlog(domain),
       homeStatus(domain),
       offDomainRedirect(domain, { timeoutMs: 6_000, userAgent: UA }).catch(() => null),
+      lovableHosted(domain).catch(() => null),
     ]);
     // The homepage sends visitors to another domain (a Lovable site's
     // lovable.app address once a custom domain is its primary, an old domain
@@ -453,6 +458,17 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
         site: { domain, platform: result.platform, host: extra.host, framework: result.framework ?? null, hasBlog: false, ok: false, noPage: true, at: Date.now() },
       };
     }
+    // A Lovable project on Lovable's older setup, served by Lovable: the
+    // launch can only refuse it (publish-route-check.ts "lovable-legacy"),
+    // so say so here, with the upgrade that clears it, instead of after
+    // sign-up and GitHub. 69 of 101 live Lovable custom domains checked on
+    // 2026-12-09 were on the older setup.
+    if (lovable === "old") {
+      return {
+        verdict: { kind: "refused", platform: "lovable-old", final: true },
+        site: { domain, platform: result.platform, host: extra.host, framework: "Lovable", hasBlog: false, ok: false, lovableOld: true, at: Date.now() },
+      };
+    }
     const v = verdictFor(result, "hosted", null);
     // A site on Lovable's own address is a Lovable project, and every Lovable
     // project syncs to GitHub. A new one carries no Lovable mark in its HTML
@@ -463,7 +479,7 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
       domain,
       platform: result.platform,
       host: extra.host,
-      framework: result.framework ?? (lovableAddress ? "Lovable" : null),
+      framework: lovable === "new" ? "Lovable" : (result.framework ?? (lovableAddress ? "Lovable" : null)),
       hasBlog: extra.hasBlog,
       ok: v.ok,
       at: Date.now(),
@@ -483,6 +499,32 @@ export async function probeSite(raw: string): Promise<{ verdict: SiteVerdict; si
     const site: SetupSite = { domain, platform: "unknown", host: null, framework: null, hasBlog: false, ok: false, unproven: true, at: Date.now() };
     return { verdict: { kind: "unknown" }, site };
   }
+}
+
+/** Lovable's hosting by address: 185.158.133.1 is the A record its docs give
+ *  every custom domain (docs.lovable.dev/features/custom-domain-connect), and
+ *  185.41.148.0/24 is Lovable's own network (registered LOVABLE-APP), where
+ *  lovable.app and most custom domains answered on 2026-12-09. A lovable.app
+ *  address is Lovable's by name. */
+const onLovableAddress = (ip: string) => ip === "185.158.133.1" || ip.startsWith("185.41.148.");
+
+/** A site served by Lovable's hosting, told apart by its homepage: "new" is
+ *  a TanStack Start app (rendered on the server, it carries the router's
+ *  state, $_TSR), "old" is Lovable's older single-page app (an empty root div
+ *  and one bundled script). A new project on a custom domain carries no other
+ *  Lovable mark (only Cloudflare), so without this it read as "can't tell"
+ *  and its owner was asked about GitHub. Null when the site is not on
+ *  Lovable's hosting (or sits behind the owner's own Cloudflare proxy, where
+ *  its address is Cloudflare's) or the page said neither. */
+async function lovableHosted(domain: string): Promise<"new" | "old" | null> {
+  const ours = /\.lovable\.app$/i.test(domain) || (await lookup(domain, { all: true, family: 4 }).then((rs) => rs.some((r) => onLovableAddress(r.address))).catch(() => false));
+  if (!ours) return null;
+  const res = await fetchProjectUrl(`https://${domain}/`, domain, { timeoutMs: 6_000, userAgent: UA }).catch(() => null);
+  if (!res?.ok) return null;
+  const html = (await res.text().catch(() => "")).slice(0, 500_000);
+  if (/\$_TSR|__TSR/.test(html)) return "new";
+  if (/<div id="root"><\/div>/.test(html) && /\/assets\/index-[\w-]+\.js/.test(html)) return "old";
+  return null;
 }
 
 /** The homepage's status code, or null when it did not answer. Redirects are
@@ -525,7 +567,7 @@ export function isCodeHost(host: string | null): boolean {
 export async function overrideSetupSite(rawDomain: string): Promise<SetupSite | null> {
   const site = await readSetupSite();
   const domain = cleanDomain(rawDomain);
-  if (!site || site.taken || site.noPage || site.domain !== domain || wordpressFinal(site)) return null;
+  if (!site || site.taken || site.noPage || site.lovableOld || site.domain !== domain || wordpressFinal(site)) return null;
   const next: SetupSite = { ...site, ok: true, override: true, at: Date.now() };
   return (await writeSetupSite(next)) ? next : null;
 }

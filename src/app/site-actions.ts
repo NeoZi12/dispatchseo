@@ -63,6 +63,10 @@ export async function addWebsite(_prev: AddWebsiteState, fd: FormData): Promise<
     const to = verdict.platform.slice("moved:".length);
     return { error: `${domain} sends visitors on to ${to}, so ${to} is the site's real address. Add ${to} instead.`, domain: to };
   }
+  // Lovable's older setup: no override, the upgrade is the way through.
+  if (site?.lovableOld) {
+    return { error: `${domain} runs on Lovable's older setup, which can't show a blog we add. In Lovable, open the project's settings, choose "Migrate to TanStack Start" under Project actions, and press Publish when it finishes. Then add it again.`, domain };
+  }
   if (verdict.kind === "refused" && fd.get("override") !== "1") {
     return {
       error: `${domain} looks like a ${verdict.platform} site. Articles go out through the site's GitHub repo, so a site built on ${verdict.platform} can't take them.`,
