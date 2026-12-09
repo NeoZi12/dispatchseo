@@ -1,4 +1,4 @@
-import { firstArticleHtml, pauseWarningHtml } from "@/lib/email/templates";
+import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarningHtml } from "@/lib/email/templates";
 
 // Dev-only design review of the customer emails, with fixtures: renders the
 // exact HTML the senders hand Resend, and sends nothing. Same contract as
@@ -9,6 +9,9 @@ import { firstArticleHtml, pauseWarningHtml } from "@/lib/email/templates";
 //   /email-preview?email=first-article    "Your first article is live"
 //   /email-preview?email=first-article-no-cover
 //   /email-preview?email=pause            the free plan's pause warning
+//   /email-preview?email=first-impressions "Google is showing your article"
+//   /email-preview?email=monthly          the monthly summary
+//   /email-preview?email=monthly-no-google  ...for a site without Search Console
 //
 // Images load from this dev server (the request's own origin), so the
 // preview shows the art from public/email/ as it is on disk right now.
@@ -37,12 +40,28 @@ function render(name: string, base: string): string | null {
       });
     case "pause":
       return pauseWarningHtml({ base, domain: FIXTURE.domain, pauseOn: "December 3", loginUrl: `${base}/login` });
+    case "first-impressions":
+      return firstImpressionsHtml({ base, domain: FIXTURE.domain, title: FIXTURE.title, url: FIXTURE.url, impressions: 37, dashboard: `${base}/dashboard` });
+    case "monthly":
+    case "monthly-no-google":
+      return monthlySummaryHtml({
+        base,
+        domain: FIXTURE.domain,
+        month: "November",
+        articles: [
+          { title: FIXTURE.title, url: FIXTURE.url },
+          { title: "Light roast vs dark roast: which one has more caffeine?", url: "https://northwindcoffee.com/blog/light-vs-dark-roast-caffeine" },
+        ],
+        published: 2,
+        google: name === "monthly" ? { impressions: 412, clicks: 9 } : null,
+        dashboard: `${base}/dashboard`,
+      });
     default:
       return null;
   }
 }
 
-const NAMES = ["first-article", "first-article-no-cover", "pause"];
+const NAMES = ["first-article", "first-article-no-cover", "pause", "first-impressions", "monthly", "monthly-no-google"];
 
 export function GET(req: Request): Response {
   if (process.env.NODE_ENV === "production") return new Response("Not found", { status: 404 });

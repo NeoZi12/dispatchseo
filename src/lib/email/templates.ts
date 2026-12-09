@@ -256,3 +256,133 @@ export function pauseWarningHtml(v: PauseWarningEmail): string {
     note: `Sent because ${esc(v.domain)} is on the free plan and its dashboard has been quiet.`,
   });
 }
+
+// ---- shared by the two good-news emails --------------------------------------
+
+/** An article as a card you can click: title, then its address. */
+function articleCard(title: string, url: string, line?: string): string {
+  const shown = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return (
+    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd">` +
+    `<tr><td style="padding:16px 20px 18px;font-family:${FONT}">` +
+    `<a class="e-ink" href="${esc(url)}" target="_blank" style="display:block;font-size:18px;line-height:1.3;font-weight:700;letter-spacing:-0.01em;color:${C.ink};text-decoration:none">${esc(title)}</a>` +
+    (line ? `<p class="e-body" style="margin:6px 0 0;font-size:14.5px;line-height:1.4;color:${C.body}">${line}</p>` : "") +
+    `<p class="e-mute" style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${C.mute};word-break:break-all">${esc(shown)}</p>` +
+    `</td></tr></table>`
+  );
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+// ---- "Google is showing your article" (once per site) ------------------------
+
+export type FirstImpressionsEmail = {
+  base: string;
+  domain: string;
+  title: string;
+  url: string;
+  /** How many times Google has shown it so far. */
+  impressions: number;
+  dashboard: string;
+};
+
+export function firstImpressionsHtml(v: FirstImpressionsEmail): string {
+  const fact = (color: string, text: string) =>
+    `<tr><td valign="top" width="22" style="width:22px;padding:6px 0 0">${pixel(color)}</td>` +
+    `<td class="e-body" style="padding:0 0 12px;font-family:${FONT};font-size:16px;line-height:1.5;color:${C.body}">${text}</td></tr>`;
+
+  const rows =
+    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
+    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">Google is showing your article</h1>` +
+    `<p class="e-body" style="margin:12px 0 0;font-size:17px;line-height:1.55;color:${C.body}">People searching on Google have seen it in their results <strong class="e-ink" style="color:${C.ink}">${esc(plural(v.impressions, "time", "times"))}</strong> so far.</p>` +
+    `</td></tr>` +
+    `<tr><td class="e-pad" style="padding:22px 40px 0">${articleCard(v.title, v.url)}</td></tr>` +
+    `<tr><td class="e-pad" style="padding:26px 40px 12px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">` +
+    fact(C.green, "That was the slow part. A new page often waits weeks before Google shows it to anyone.") +
+    fact(C.violet, "Clicks usually follow as the article moves up the results.") +
+    `</table></td></tr>` +
+    `<tr><td class="e-pad" style="padding:8px 40px 0">${button(v.dashboard, "See it in your dashboard")}</td></tr>` +
+    `<tr><td style="padding:16px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>` +
+    signoff(v.base, "That's the long wait over. I'll keep sending new articles for Google to find.", { href: v.dashboard, label: "Open your dashboard" });
+
+  return shell({
+    base: v.base,
+    title: `Google is showing your article on ${v.domain}`,
+    preheader: `${v.title} has come up in Google results ${plural(v.impressions, "time", "times")}.`,
+    hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+    rows,
+    note: `You get this email once, the first time Google shows one of the articles on ${esc(v.domain)}.`,
+  });
+}
+
+// ---- "Your month on <site>" (monthly, only with something to show) ---------
+
+export type MonthlySummaryEmail = {
+  base: string;
+  domain: string;
+  /** "November" */
+  month: string;
+  /** The month's new articles, newest first (the sender caps the list). */
+  articles: Array<{ title: string; url: string }>;
+  /** How many were published in the month, which can exceed the list. */
+  published: number;
+  /** Search Console totals over every article we wrote; null = no data. */
+  google: { impressions: number; clicks: number } | null;
+  dashboard: string;
+};
+
+export function monthlySummaryHtml(v: MonthlySummaryEmail): string {
+  const tile = (n: number, label: string) =>
+    `<td class="e-step" valign="top" style="padding:0 6px 0 0;font-family:${FONT}">` +
+    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd"><tr>` +
+    `<td style="padding:14px 16px">` +
+    `<p class="e-ink" style="margin:0;font-size:26px;line-height:1.1;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${n.toLocaleString("en-US")}</p>` +
+    `<p class="e-mute" style="margin:4px 0 0;font-size:13px;line-height:1.35;color:${C.mute}">${label}</p>` +
+    `</td></tr></table></td>`;
+
+  const tiles =
+    (v.published > 0 ? tile(v.published, v.published === 1 ? "new article" : "new articles") : "") +
+    (v.google
+      ? tile(v.google.impressions, v.google.impressions === 1 ? "time shown on Google" : "times shown on Google") +
+        (v.google.clicks > 0 ? tile(v.google.clicks, v.google.clicks === 1 ? "visit from Google" : "visits from Google") : "")
+      : "");
+
+  const list = v.articles.map((a) => `<tr><td style="padding:0 0 10px">${articleCard(a.title, a.url)}</td></tr>`).join("");
+  const more = v.published - v.articles.length;
+
+  const rows =
+    `<tr><td class="e-pad" style="padding:30px 40px 0;font-family:${FONT}">` +
+    `<h1 class="e-ink e-h1" style="margin:0;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">Your ${esc(v.month)} on ${esc(v.domain)}</h1>` +
+    `</td></tr>` +
+    `<tr><td class="e-pad" style="padding:22px 40px 0">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${tiles}</tr></table>` +
+    `</td></tr>` +
+    (list
+      ? `<tr><td class="e-pad" style="padding:26px 40px 0;font-family:${FONT}">` +
+        `<p class="e-mute" style="margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${C.mute}">New on your site</p>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${list}</table>` +
+        (more > 0 ? `<p class="e-mute" style="margin:2px 0 0;font-size:14px;color:${C.mute}">And ${esc(plural(more, "more", "more"))} in your dashboard.</p>` : "") +
+        `</td></tr>`
+      : "") +
+    `<tr><td class="e-pad" style="padding:24px 40px 0">${button(v.dashboard, "Open your dashboard")}</td></tr>` +
+    `<tr><td style="padding:16px 0 0;font-size:0;line-height:0">&nbsp;</td></tr>` +
+    signoff(v.base, v.published > 0 ? `That's ${v.month} filed. I'm already on the next ones.` : `No new articles in ${v.month}, but the older ones kept getting seen.`, {
+      href: v.dashboard,
+      label: "Open your dashboard",
+    });
+
+  const head = v.published > 0 ? plural(v.published, "new article", "new articles") : `${plural(v.google?.impressions ?? 0, "time", "times")} on Google`;
+  return shell({
+    base: v.base,
+    title: `${v.domain} in ${v.month}: ${head}`,
+    preheader: v.google
+      ? `${plural(v.published, "new article", "new articles")}, shown on Google ${plural(v.google.impressions, "time", "times")}.`
+      : `${plural(v.published, "new article", "new articles")} on ${v.domain}.`,
+    hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+    rows,
+    note: `You get this once a month, and only when there's something to show.`,
+  });
+}
