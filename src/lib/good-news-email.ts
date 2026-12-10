@@ -11,7 +11,7 @@ import { sitePath } from "./site-root";
 //  - "Google is showing your article": once per site, the first time Search
 //    Console shows one of our articles in the results.
 //  - "Your <month> on <site>": once a month, and only when there is something
-//    to show (a new article, or our articles seen on Google). A quiet month
+//    to show (a new article, or the site seen on Google). A quiet month
 //    sends nothing.
 //
 // Both carry a "Stop these updates" link and the one-click List-Unsubscribe
@@ -184,9 +184,9 @@ const MONTHLY_LIST = 3;
 
 /**
  * Last month's summary, sent once between the 4th and the 12th. Something to
- * show = at least one new article, or our articles seen on Google. Google
- * numbers cover every live article we wrote for the site, not only the
- * month's new ones, since older articles are what climb.
+ * show = at least one new article, or a site with our articles seen on
+ * Google. Google numbers are the whole site's Search Console totals for the
+ * month, so they match the dashboard.
  */
 export async function maybeSendMonthlySummary(project: Site, now = new Date()): Promise<string> {
   try {
@@ -216,23 +216,26 @@ export async function maybeSendMonthlySummary(project: Site, now = new Date()): 
 
     const articles = await liveArticles(project.id);
     if (!articles) return "skipped: could not read articles";
+    // The site's own Search Console totals for the month, the same numbers
+    // the dashboard shows. Counting only article_drafts pages here told a
+    // site with 612 clicks it had 1 (2026-12-10): articles published before
+    // the hosted writer, or adopted, live in `pages`, and top_pages is capped
+    // at 100 a day anyway.
     const { data: days, error: gscErr } = await db()
       .from("gsc_stats")
-      .select("top_pages")
+      .select("impressions, clicks")
       .eq("project_id", project.id)
       .gte("date", start.toISOString().slice(0, 10))
       .lt("date", end.toISOString().slice(0, 10));
     if (gscErr) return `skipped: ${gscErr.message}`;
     let impressions = 0;
     let clicks = 0;
-    for (const row of (days ?? []) as Array<{ top_pages: PageRow[] | null }>) {
-      for (const pg of row.top_pages ?? []) {
-        if (!pg.page || !articles.has(norm(pg.page))) continue;
-        impressions += pg.impressions ?? 0;
-        clicks += pg.clicks ?? 0;
-      }
+    for (const row of (days ?? []) as Array<{ impressions: number | null; clicks: number | null }>) {
+      impressions += row.impressions ?? 0;
+      clicks += row.clicks ?? 0;
     }
-    const google = impressions > 0 ? { impressions, clicks } : null;
+    // Site numbers alone are news only for a site that has our articles.
+    const google = impressions > 0 && (published.length > 0 || articles.size > 0) ? { impressions, clicks } : null;
     if (!published.length && !google) return "nothing to show";
 
     const to = await ownerEmail(project.owner_user_id);

@@ -381,7 +381,7 @@ export type MonthlySummaryEmail = {
   articles: Array<{ title: string; url: string }>;
   /** How many were published in the month, which can exceed the list. */
   published: number;
-  /** Search Console totals over every article we wrote; null = no data. */
+  /** The site's Search Console totals for the month; null = no data. */
   google: { impressions: number; clicks: number } | null;
   dashboard: string;
   stopUrl?: string | null;
