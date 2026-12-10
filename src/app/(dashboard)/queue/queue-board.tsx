@@ -36,6 +36,7 @@ export function QueueBoard({
   zones,
   upcoming,
   nextStart,
+  openSlots = [],
   usedThisWeek,
   quota,
   monthShare = null,
@@ -47,6 +48,9 @@ export function QueueBoard({
   zones: KdZones;
   upcoming: QueuedIdea[];
   nextStart: string | null;
+  /** The article days after the queued ideas (queue.ts openSlots): each
+   *  one's morning researches its own topic. */
+  openSlots?: string[];
   usedThisWeek: number;
   quota: number;
   /** This site's articles this month and how many have started (queue.ts);
@@ -68,6 +72,7 @@ export function QueueBoard({
         startedDays={startedDays}
         slots={slots}
         nextStart={nextStart}
+        openSlots={openSlots}
         usedThisWeek={usedThisWeek}
         quota={quota}
         monthShare={monthShare}
@@ -126,6 +131,7 @@ function WeekStrip({
   startedDays,
   slots,
   nextStart,
+  openSlots,
   usedThisWeek,
   quota,
   monthShare = null,
@@ -136,6 +142,7 @@ function WeekStrip({
   startedDays: number[];
   slots: Array<string | null>;
   nextStart: string | null;
+  openSlots: string[];
   usedThisWeek: number;
   quota: number;
   /** This site's articles this month and how many have started (queue.ts);
@@ -159,8 +166,12 @@ function WeekStrip({
       if (t >= monday && t < monday + 7 * DAY && !slotOn.has(t)) slotOn.set(t, i + 1);
     });
   }
-  // An empty queue still has a next slot: that morning researches first.
-  const researchDay = !halted && slots.length === 0 && nextStart ? dayOf(Date.parse(nextStart)) : null;
+  // The days past the queue are still article days: each of those mornings
+  // researches first. The earliest one is the next article when nothing is
+  // queued, and only that one is lit.
+  const researchDays = new Set(halted ? [] : openSlots.map((d) => dayOf(Date.parse(d))));
+  const researchNext = !halted && slots.length === 0 && nextStart ? dayOf(Date.parse(nextStart)) : null;
+  if (researchNext != null) researchDays.add(researchNext);
   const started = new Map<number, number>();
   for (const t of startedDays) started.set(t, (started.get(t) ?? 0) + 1);
 
@@ -220,12 +231,14 @@ function WeekStrip({
           const past = t < today;
           const slot = slotOn.get(t);
           const did = started.get(t) ?? 0;
-          const research = researchDay === t;
+          const research = !slot && researchDays.has(t);
           const label = isToday ? "Today" : WEEKDAYS[i];
           const what = slot
             ? `number ${slot} in the queue starts`
             : research
-              ? "fresh research picks the next topic"
+              ? t === researchNext
+                ? "fresh research picks the next topic"
+                : "fresh research picks that day's topic"
               : did
                 ? `${did === 1 ? "an article" : `${did} articles`} started`
                 : "nothing";
@@ -243,7 +256,9 @@ function WeekStrip({
                     : slot
                       ? "border border-dashed border-line text-ink-muted"
                       : research
-                        ? "dispatch-breathe border border-dashed border-accent/50 text-accent"
+                        ? t === researchNext
+                          ? "dispatch-breathe border border-dashed border-accent/50 text-accent"
+                          : "border border-dashed border-line text-ink-faint"
                         : did
                           ? "border border-ok/30 bg-ok-soft text-ok"
                           : past

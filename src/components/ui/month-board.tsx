@@ -37,6 +37,10 @@ export type CalCard = {
   stepText?: string;
   /** Hasn't happened yet: drawn dashed. */
   upcoming?: boolean;
+  /** A planned day with no topic yet. The month grid draws each one; the
+   *  phone diary sums them up in one closing line, or a 20-a-month plan
+   *  would be a screen of identical rows. */
+  open?: boolean;
   href?: string;
   external?: boolean;
 };
@@ -63,8 +67,12 @@ export function MonthBoard({ cards, today, at = 0 }: { cards: CalCard[]; /** UTC
   const weeks = Math.ceil((last - gridStart) / DAY / 7 + 1 / 7);
   const rows = Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, k) => gridStart + (w * 7 + k) * DAY));
   const on = (t: number) => cards.filter((c) => c.day === t);
-  // The diary: days with something on them, plus today, in order.
-  const diary = rows.flat().filter((t) => t >= first && t <= last && (t === today || on(t).length > 0));
+  // The diary: days with something on them, plus today, in order. Planned
+  // days with no topic yet are counted, not listed.
+  const named = (t: number) => on(t).filter((c) => !c.open);
+  const diary = rows.flat().filter((t) => t >= first && t <= last && (t === today || named(t).length > 0));
+  const openDays = cards.filter((c) => c.open && c.day >= first && c.day <= last).map((c) => c.day);
+  const lastOpen = openDays.length ? Math.max(...openDays) : null;
 
   return (
     <>
@@ -106,7 +114,7 @@ export function MonthBoard({ cards, today, at = 0 }: { cards: CalCard[]; /** UTC
       {/* ---- phone: the diary ---- */}
       <ol className="space-y-1.5 lg:hidden">
         {diary.map((t, i) => {
-          const mine = on(t);
+          const mine = named(t);
           return (
             <li
               key={t}
@@ -127,6 +135,20 @@ export function MonthBoard({ cards, today, at = 0 }: { cards: CalCard[]; /** UTC
             </li>
           );
         })}
+        {lastOpen != null ? (
+          <li
+            className="arrive-up flex min-w-0 gap-3 border-t border-line-soft px-1 py-3"
+            style={css({ "--at": `${at}ms`, "--i": diary.length, "--step": "60ms" })}
+          >
+            <div className="w-16 shrink-0 pt-0.5">
+              <p className="mb-num text-ink-faint">Then</p>
+            </div>
+            <p className="min-w-0 flex-1 rounded-lg border border-dashed border-line px-3 py-2.5 text-[13px] leading-snug text-ink-muted">
+              <span className="font-medium text-ink tabular-nums">{openDays.length} more</span> planned this month, {openDays.length > 1 ? "the last on" : "on"}{" "}
+              {new Date(lastOpen).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}. {openDays.length > 1 ? "Each topic is" : "Its topic is"} picked that morning.
+            </p>
+          </li>
+        ) : null}
       </ol>
     </>
   );

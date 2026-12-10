@@ -104,6 +104,7 @@ export default async function QueuePage() {
         zones={zones}
         upcoming={queue.upcoming}
         nextStart={queue.nextStart}
+        openSlots={queue.openSlots}
         usedThisWeek={queue.usedThisWeek}
         quota={queue.quota}
         monthShare={queue.monthShare}

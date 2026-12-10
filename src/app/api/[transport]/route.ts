@@ -5514,6 +5514,8 @@ const mcpHandler = createMcpHandler(
           "the writer will work through, in order (reorder_queue positions first, then best volume for " +
           "its KD), each with its expected_start day (yyyy-mm-dd UTC; never past the month's share - " +
           "the rest fall into next month); " +
+          "`openSlots` = the article days after those ideas (yyyy-mm-dd UTC, up to a month ahead) with no " +
+          "idea waiting yet: that morning's run researches its own topic; " +
           "`parked` = ideas the writer set aside, with the reason. `thisWeek` and plan.articlesPerWeek " +
           "are only the internal pace that spreads the month out, not what the plan buys.",
         inputSchema: {},
@@ -5536,7 +5538,7 @@ const mcpHandler = createMcpHandler(
               return { ...a, keywordVolume: s?.volume ?? null, keywordDifficulty: s?.difficulty ?? null };
             }),
           };
-          return ok(queue ? { ...report, upcoming: queue.upcoming, parked: queue.parked } : report);
+          return ok(queue ? { ...report, upcoming: queue.upcoming, openSlots: queue.openSlots, parked: queue.parked } : report);
         } catch (e) {
           return fail(`Could not build the autopilot report: ${e instanceof Error ? e.message : String(e)}`);
         }

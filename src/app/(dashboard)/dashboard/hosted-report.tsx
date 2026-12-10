@@ -335,8 +335,9 @@ const dayOf = (t: number) => Math.floor(t / DAY) * DAY;
 /** This month's calendar cards. Live articles sit on the day they went
  *  live; anything happening now (being written, waiting for you) sits on
  *  today; a stopped one on the day it started. Queued topics are dashed on
- *  the days they're due - the Queue page's own dates (queue.ts
- *  expected_start), so Home and /queue always agree. Only when the queue
+ *  the days they're due, and so are the plan's remaining days with no topic
+ *  yet - the Queue page's own dates (queue.ts expected_start and
+ *  openSlots), so Home and /queue always agree. Only when the queue
  *  didn't load does it fall back to spacing by the plan's cadence. */
 function monthCards(r: AutopilotReport, now: number, queue: HomeQueue | null): { cards: CalCard[]; today: number; monthName: string; liveThisMonth: number } {
   const today = dayOf(now);
@@ -375,10 +376,24 @@ function monthCards(r: AutopilotReport, now: number, queue: HomeQueue | null): {
       const day = q.expected_start ? Date.parse(q.expected_start) : NaN;
       if (Number.isFinite(day) && inMonth(day)) cards.push({ key: `next-${q.suggestion_id}`, day, title: q.title, word: "Up next", tone: "neutral", upcoming: true, href: "/queue" });
     });
-    // An empty queue still has a next slot: that morning researches first.
-    if (!queue.upcoming.length && queue.nextStart && inMonth(Date.parse(queue.nextStart))) {
-      cards.push({ key: "next-research", day: Date.parse(queue.nextStart), title: "A fresh topic from the research queue", word: "Up next", tone: "neutral", upcoming: true });
-    }
+    // The days after the queue runs out are still article days: that
+    // morning researches its own topic. Every one left this month is drawn,
+    // so the month reads as the plan it is rather than stopping at the next
+    // article. Only the very next article is "Up next"; the rest are planned.
+    queue.openSlots.forEach((iso, i) => {
+      const day = Date.parse(iso);
+      if (!Number.isFinite(day) || !inMonth(day)) return;
+      const first = i === 0 && !queue.upcoming.length;
+      cards.push({
+        key: `open-${iso}`,
+        day,
+        title: first ? "A fresh topic from the research queue" : "Topic picked that morning",
+        word: first ? "Up next" : "Planned",
+        tone: "neutral",
+        upcoming: true,
+        open: !first,
+      });
+    });
   } else if (!r.paused && r.nextArticleAt && r.plan.articlesPerWeek > 0) {
     const spacing = Math.max(1, Math.round(7 / r.plan.articlesPerWeek));
     const start = Math.max(today, dayOf(Date.parse(r.nextArticleAt)));
@@ -399,7 +414,7 @@ function monthCards(r: AutopilotReport, now: number, queue: HomeQueue | null): {
 export type ReportFlags = { msg: string | null; gsc: string | null; sort?: string | null };
 
 /** What Home needs of the queue (getHostedQueue): its order and its dates. */
-type HomeQueue = Pick<HostedQueue, "upcoming" | "nextStart">;
+type HomeQueue = Pick<HostedQueue, "upcoming" | "nextStart" | "openSlots">;
 
 export async function HostedReport({
   project,
