@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { ownerUserIdForProject, primeProjectHint, projectPlan, type ProjectHint, type ProjectPlan } from "@/lib/billing";
 import { suggestionIdsInFlight } from "@/lib/writer/runs";
 import type { Project } from "@/lib/projects";
-import { monthStartUtc, nextMonthStartUtc, upcomingStarts, weekStartUtc, type CadenceInput } from "./math";
+import { monthStartUtc, nextMonthStartUtc, spacingDaysFor, upcomingStarts, weekStartUtc, type CadenceInput } from "./math";
 import { monthUsage, weekUsage } from "./usage";
 import { rampInputs, rampSinceDay, rampVerdict } from "./ramp";
 import { sortIdeas } from "./idea-order";
@@ -57,6 +57,14 @@ export type HostedQueue = {
   /** The next article slot (yyyy-mm-dd), queue or not: when the queue is
    *  empty that morning's run researches first. */
   nextStart: string | null;
+  /** The article slots AFTER the queued ideas (yyyy-mm-dd, in order): days
+   *  the plan still writes on with no idea waiting, so that morning's run
+   *  researches its own topic. The month's calendar and the week strip draw
+   *  them; before 2026-12-10 only the first was projected, so a site whose
+   *  queue is researched day by day (mia-tax: 20 a month, queue always
+   *  empty) showed one "Up next" and a blank rest of the month. The same
+   *  projection as expected_start, OPEN_SLOT_DAYS ahead at most. */
+  openSlots: string[];
   /** The internal weekly pace (the ramp's quota of the site's monthly
    *  number). Not the plan's promise - monthShare is. */
   usedThisWeek: number;
@@ -83,6 +91,9 @@ type Row = {
 
 const QUEUE_LIMIT = 200;
 const PARKED_LIMIT = 20;
+/** How far past the queued ideas the open slots are projected: a month's
+ *  calendar at the fastest pace (one a day). */
+const OPEN_SLOT_DAYS = 31;
 
 /** The newest "[writer did not build: ...]" line: parkIdea and
  *  removeQueuedIdea both PREPEND theirs to the rationale, so the first line
@@ -152,6 +163,12 @@ export async function getHostedQueue(
   // paid pool runs at its full pace unless the index brake paused it).
   const quota = rampVerdict(ramp, plan, now).quota;
   let starts: Date[] = [];
+  // The free plan's month is held by its own ledger (free-gate.ts), which
+  // this projection cannot see: it keeps the single next slot it always had.
+  // Everything else has its pace fully in the numbers below, so the days
+  // after the queue runs out are as knowable as the queued ones.
+  const freeLedger = !month && plan.articlesPerMonth != null;
+  const openAhead = freeLedger ? (queued.length ? 0 : 1) : OPEN_SLOT_DAYS;
   if (!paused && quota > 0) {
     const floor = project.next_article_at ? new Date(project.next_article_at) : null;
     const from = floor && floor.getTime() > now.getTime() ? floor : now;
@@ -167,7 +184,7 @@ export async function getHostedQueue(
       spacingDays: plan.spacingDays,
       countThisWeek: sameWeek ? usage.count : 0,
       lastStartedAt: usage.lastStartedAt,
-      n: Math.max(queued.length, 1),
+      n: queued.length + openAhead,
       share: month ? month.share : null,
       room: month ? (sameMonth ? month.room : month.share) : 0,
     });
@@ -175,7 +192,7 @@ export async function getHostedQueue(
   // The scheduler starts nothing on a quiet day (quiet-days.ts), so no date
   // shown here may fall on one. A caller without the prefs shows the plain
   // cadence, as before.
-  starts = shiftPastQuiet(project, starts);
+  starts = shiftPastQuiet(project, starts, plan.spacingDays ?? spacingDaysFor(quota));
   const day = (d: Date | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
   return {
@@ -199,6 +216,10 @@ export async function getHostedQueue(
           reason: parkReason(r.rationale),
         })),
     nextStart: day(starts[0]),
+    openSlots: starts
+      .slice(queued.length)
+      .filter((d) => d.getTime() < now.getTime() + OPEN_SLOT_DAYS * 86_400_000)
+      .map((d) => d.toISOString().slice(0, 10)),
     usedThisWeek: usage.count,
     quota,
     monthShare: month ? month.share : null,

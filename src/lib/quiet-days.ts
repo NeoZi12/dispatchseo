@@ -96,13 +96,17 @@ export function afterQuiet(project: Prefs, at: Date): Date {
 
 /** Projected start dates (queue.ts) with the quiet days taken out: a start
  *  that lands on one moves to the day the hold lifts, and the ones behind it
- *  keep at least a day's distance. Display only. */
-export function shiftPastQuiet(project: Prefs, starts: Date[]): Date[] {
+ *  keep the plan's spacing from it (`spacingDays`, a day at least) - the
+ *  scheduler spaces from the day an article really started, so one moved
+ *  from Friday to Sunday pushes a Monday start to Wednesday on a
+ *  three-day spacing. Display only. */
+export function shiftPastQuiet(project: Prefs, starts: Date[], spacingDays = 1): Date[] {
   if (!quietDaysOf(project)) return starts;
+  const gap = Math.max(1, Math.floor(spacingDays) || 1) * 86_400_000;
   let last = -Infinity;
   return starts.map((d) => {
     let at = afterQuiet(project, d);
-    if (at.getTime() < last + 86_400_000) at = afterQuiet(project, new Date(last + 86_400_000));
+    if (at.getTime() < last + gap) at = afterQuiet(project, new Date(last + gap));
     last = at.getTime();
     return at;
   });

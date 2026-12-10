@@ -721,6 +721,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "A new site's Overview no longer opens on a zero over an empty box. Until Google shows your site in a search, it shows the road to your first visitor instead: what has happened so far with its date, where you are now, and what usually comes next. Beside it is how many people search Google each month for the topics picked for your site." },
   { kind: "improved", text: "If Google is showing your site but nobody has clicked yet, the Overview's big chart now shows the times you showed up, so it opens on a number that is moving. It goes back to people from Google on your first click." },
   { kind: "improved", text: "The sidebar now shows who you're signed in as, under Log out: your name if you signed in with Google or GitHub, otherwise your email." },
+  { kind: "improved", text: "The month calendar on Overview now shows every article day left this month, not only the next one. Days with no topic chosen yet read \"Planned\": the topic is picked that morning. The Queue page's week shows them too." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
