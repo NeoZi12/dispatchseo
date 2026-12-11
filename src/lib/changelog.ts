@@ -728,6 +728,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "After your article's pull request is merged, your dashboard now sees the article is live within about five minutes. Before, it could take half an hour." },
   { kind: "fixed", text: "The closing line that names your site at the end of an article now reads as one clean sentence. Before, your tagline and your description could run into each other." },
   { kind: "fixed", text: "An article no longer links the same page of your site twice in one sentence." },
+  { kind: "improved", text: "If we can't add a blog to your site during setup, the screen now says what would work: a blog of your own at /blog, with each post saved as a Markdown file in your repository. Add one, press \"check again\", and setup carries on. Before, that screen was a dead end." },
 ];
 
 // Newest first. The head of this list is what the banner announces.

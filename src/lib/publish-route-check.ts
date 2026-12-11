@@ -21,6 +21,9 @@ import { firstFreePath, onLovableHosting, planRepoRewrite, servesOwnBlog } from 
 //     a plan we can open                       ok    hosted
 //     manual                                   cant  hosted, reason below
 //
+// Two of the refusals have a way back in (ownBlogWayIn below): the owner
+// adds a blog to the site and this same check then answers "repo".
+//
 // A Lovable project on Lovable's own hosting never takes a repo route: a
 // commit there is not live until its owner presses Publish. On Lovable's
 // current setup it gets the hosted blog through one route file (and one
@@ -47,6 +50,28 @@ export type PublishRouteReason =
   | "lovable-legacy"
   /** Any other host or setup we cannot write the forwarding rule for. */
   | "no-forwarding-rule";
+
+/** The refusals an owner can clear by giving the site a blog of its own.
+ *  decide() takes the repo route before it ever plans a forwarding rule: a
+ *  site that serves a real /blog (servesOwnBlog) from a folder of post files
+ *  in the repo (repoHasArticleFolder) gets our articles as pull requests into
+ *  that folder, whatever its host. cratehost.in (2026-12-11) was refused on
+ *  "no-forwarding-rule", added a Markdown blog by itself and launched twelve
+ *  minutes later - with nothing on the screen telling it that would work.
+ *  Not the monorepo refusal: there we cannot tell which app is the site, and
+ *  a blog does not settle that. Not Lovable's older setup: its own way in is
+ *  the upgrade. */
+export function ownBlogClears(reason: PublishRouteReason): boolean {
+  return reason === "no-forwarding-rule" || reason === "static-export";
+}
+
+/** That way in, in one sentence, for the two callers that say it (the setup
+ *  screen and get_setup_step). Null when a blog of the site's own would not
+ *  clear the refusal. */
+export function ownBlogWayIn(reason: PublishRouteReason, domain: string): string | null {
+  if (!ownBlogClears(reason)) return null;
+  return `If ${domain} gets a blog of its own at ${domain}/blog, with each post saved as a Markdown file in this repository (a content/blog folder works), we publish straight into it.`;
+}
 
 /** `reason`: the machine-readable why - a PublishRouteReason when fit is
  *  "cant", otherwise a short note on how the answer was reached. */

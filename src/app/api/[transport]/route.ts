@@ -4576,7 +4576,10 @@ const mcpHandler = createMcpHandler(
           "publish to it on our own - {fit: ok|cant|unknown, route: " +
           "repo|store|hosted|null, reason} - the same check the setup's last " +
           "step refuses a site on; fit 'cant' means setup will not finish for " +
-          "this site. Null once the site is launched. Takes no parameters.",
+          "this site as it is. way_in: for a refusal the owner can clear, the " +
+          "one thing that clears it (a blog of the site's own in the repo); " +
+          "null when there is none. Null once the site is launched. Takes no " +
+          "parameters.",
         inputSchema: {},
       },
       async () => {
@@ -4592,7 +4595,11 @@ const mcpHandler = createMcpHandler(
           isCloudMode() && !p.setup_connected_at && p.github_repo
             ? await (await import("@/lib/publish-route-check")).checkPublishRoute(p)
             : null;
-        return ok({ ...step, publish_route });
+        // A refusal the owner can clear says how (the setup screen's own
+        // sentence): an agent told only "cant" would report a dead end.
+        const routeCheck = await import("@/lib/publish-route-check");
+        const way_in = publish_route?.fit === "cant" ? routeCheck.ownBlogWayIn(publish_route.reason, p.domain) : null;
+        return ok({ ...step, publish_route: publish_route ? { ...publish_route, way_in } : null });
       },
     );
 

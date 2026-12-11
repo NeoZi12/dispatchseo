@@ -1550,6 +1550,11 @@ from), `ambiguous-monorepo` (several apps, none clearly the site) or
 `lovable-legacy` (a Lovable project on Lovable's older setup; it passes
 once the owner upgrades the project to TanStack Start in Lovable).
 `unknown` means a check could not answer, and setup goes ahead.
+On a `cant`, `way_in` is the one thing that clears the refusal when the
+owner can clear it: for `no-forwarding-rule` and `static-export` that is
+a blog of the site's own at `/blog`, with each post saved as a Markdown
+file in the repo, which DispatchSEO then publishes straight into. It is
+`null` when nothing the owner adds would change the answer.
 `publish_route` is `null` once the site is launched.
 
 ### `defer_setup_step`

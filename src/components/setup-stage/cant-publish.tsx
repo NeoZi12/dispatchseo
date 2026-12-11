@@ -1,6 +1,6 @@
 import { DispatchMark } from "@/components/logo";
 import { DISCORD_URL, DiscordMark } from "@/components/discord-mark";
-import type { PublishRouteReason } from "@/lib/publish-route-check";
+import { ownBlogWayIn, type PublishRouteReason } from "@/lib/publish-route-check";
 import { SetupStageShell } from "./stage";
 import { BTN_PRIMARY, SceneCard, railFor } from "./primitives";
 import { Road, RepoTile, SiteTile } from "./wrong-repo";
@@ -17,6 +17,13 @@ import { Road, RepoTile, SiteTile } from "./wrong-repo";
 // one the owner can clear themselves - Lovable upgrades the project in place
 // - so its card says how and offers the way back in (the check runs again on
 // every visit to /onboarding).
+//
+// Two more have a way in as well (publish-route-check.ts ownBlogWayIn): a
+// site we cannot add a blog to still takes our articles once it has a blog
+// of its own in the repo. The card used to end on "nothing will run" for
+// these, and the one owner who got past it (cratehost.in, 2026-12-11) had to
+// work the answer out alone. It now says what would work and offers the same
+// "check again" the Lovable card has.
 const LOVABLE_UPGRADE_DOCS = "https://docs.lovable.dev/features/upgrade-to-tanstack-start";
 
 const WHY: Record<Exclude<PublishRouteReason, "lovable-legacy">, (domain: string) => string> = {
@@ -28,6 +35,7 @@ const WHY: Record<Exclude<PublishRouteReason, "lovable-legacy">, (domain: string
 export function CantPublish({ domain, reason, planStep = true }: { domain: string; reason: PublishRouteReason; planStep?: boolean }) {
   const steps = railFor(planStep);
   const upgrade = reason === "lovable-legacy";
+  const wayIn = upgrade ? null : ownBlogWayIn(reason, domain);
   return (
     <main className="min-h-screen bg-canvas text-ink">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 pt-5 sm:px-6">
@@ -41,10 +49,10 @@ export function CantPublish({ domain, reason, planStep = true }: { domain: strin
           <span className="sr-only sm:hidden">Ask on Discord</span>
         </a>
       </header>
-      <SetupStageShell scene="github" done={Math.max(0, steps.findIndex((x) => x.id === "github"))} steps={steps} say={upgrade ? "Almost. Your Lovable project needs one upgrade first." : "I looked at your site. This is one I can't publish to."}>
+      <SetupStageShell scene="github" done={Math.max(0, steps.findIndex((x) => x.id === "github"))} steps={steps} say={upgrade ? "Almost. Your Lovable project needs one upgrade first." : wayIn ? "I looked at your site. I can't add a blog to it, but I can write for one you add." : "I looked at your site. This is one I can't publish to."}>
         <SceneCard
           id="cant-publish"
-          title={upgrade ? <>Upgrade your Lovable project first</> : <>We can&apos;t publish to {domain}</>}
+          title={upgrade ? <>Upgrade your Lovable project first</> : wayIn ? <>{domain} needs a blog of its own first</> : <>We can&apos;t publish to {domain}</>}
           lead={
             upgrade ? (
               <>
@@ -54,6 +62,10 @@ export function CantPublish({ domain, reason, planStep = true }: { domain: strin
                   how it works
                 </a>
                 ). Nothing was set up here yet.
+              </>
+            ) : wayIn ? (
+              <>
+                {WHY[reason](domain)} {wayIn} Whoever builds your site, or your coding agent, can add one in a few minutes. Nothing was set up here yet.
               </>
             ) : (
               <>
@@ -66,6 +78,10 @@ export function CantPublish({ domain, reason, planStep = true }: { domain: strin
               <a href="/onboarding" className={BTN_PRIMARY}>
                 I&apos;ve upgraded it, check again
               </a>
+            ) : wayIn ? (
+              <a href="/onboarding" className={BTN_PRIMARY}>
+                I&apos;ve added a blog, check again
+              </a>
             ) : (
               <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="text-[14px] text-ink-faint underline decoration-line underline-offset-4 hover:text-ink">
                 Think this is wrong? Ask on Discord
@@ -74,7 +90,7 @@ export function CantPublish({ domain, reason, planStep = true }: { domain: strin
           }
         >
           <div role="group" aria-label="Where articles go" className="mx-auto grid max-w-xl grid-cols-[minmax(0,1fr)_2rem_minmax(0,auto)] items-center gap-x-2 rounded-2xl border border-line-soft bg-canvas/60 p-3.5 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,auto)] sm:gap-x-3 sm:p-5">
-            <RepoTile lit icon={<ArticleIcon />} name="Your articles" sub={upgrade ? "Waiting for the upgrade" : "Nowhere to land"} />
+            <RepoTile lit icon={<ArticleIcon />} name="Your articles" sub={upgrade ? "Waiting for the upgrade" : wayIn ? "Waiting for a blog" : "Nowhere to land"} />
             <Road open={false} />
             <SiteTile domain={domain} live={false} />
           </div>
