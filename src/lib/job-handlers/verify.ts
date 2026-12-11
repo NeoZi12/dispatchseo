@@ -167,6 +167,14 @@ export async function runVerifyJob(job: Job): Promise<void> {
 const LIVE_WINDOW_MS = 48 * 60 * 60_000;
 const STORE_LIVE_WINDOW_MS = 2 * 60 * 60_000;
 const AFTER_MERGE_RETRY_MS = 30 * 60_000;
+/** The first hour after a merge is when the page nearly always appears, and
+ *  when an owner who merged by hand is watching the dashboard for it
+ *  (cratehost.in, 2026-12-11: merged two minutes after the pull request
+ *  opened, live on the site within the half hour, and the dashboard said
+ *  "not live yet" for another thirty minutes while the owner reloaded it).
+ *  Every queue tick for that hour, the half-hour cadence after. */
+const AFTER_MERGE_EARLY_RETRY_MS = 5 * 60_000;
+const AFTER_MERGE_EARLY_WINDOW_MS = 60 * 60_000;
 const AWAITING_MERGE_RETRY_MS = 2 * 60 * 60_000;
 /** On Auto, the first few looks come every half hour - checks usually finish
  *  within minutes of the PR opening, and "automatic" should not mean the
@@ -421,7 +429,8 @@ async function verifyRepoArticle(job: Job, draftId: string): Promise<void> {
     return;
   }
   if (nowDate.getTime() < mergedAt + LIVE_WINDOW_MS && round < MAX_ROUNDS) {
-    await rearm(job, draftId, round, new Date(nowDate.getTime() + AFTER_MERGE_RETRY_MS));
+    const wait = nowDate.getTime() < mergedAt + AFTER_MERGE_EARLY_WINDOW_MS ? AFTER_MERGE_EARLY_RETRY_MS : AFTER_MERGE_RETRY_MS;
+    await rearm(job, draftId, round, new Date(nowDate.getTime() + wait));
   }
 }
 

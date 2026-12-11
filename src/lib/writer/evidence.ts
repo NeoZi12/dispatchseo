@@ -576,11 +576,20 @@ export function linkCitations(markdown: string, sources: Source[], pages: SiteBr
     }, [])
     .map((lines) => {
       const seen = new Set<string>();
-      return lines
-        .join("\n")
+      const block = lines.join("\n");
+      // The writer already linked that page in this block ("CrateHost's
+      // [Minecraft server hosting](…/minecraft) is built for that case"):
+      // the marker would add a second link to the same address a few words
+      // on, under the page's whole title. The link that is there is the
+      // citation.
+      const linkedHere = (url: string) => {
+        const bare = url.replace(/\/+$/, "");
+        return block.includes(`](${bare})`) || block.includes(`](${bare}/)`);
+      };
+      return block
         .replace(/\s?\[S(\d+)\]/g, (m, n: string) => {
           const p = pages.find((x) => x.n === Number(n));
-          if (!p || seen.has("S" + n)) return "";
+          if (!p || seen.has("S" + n) || linkedHere(p.url)) return "";
           seen.add("S" + n);
           return ` ([${shortLabel(p.title)}](${p.url}))`;
         })
