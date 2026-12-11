@@ -724,6 +724,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "new", text: "We now email you the first time Google shows one of your articles in its results, with how many times people have seen it so far. You get it once." },
   { kind: "new", text: "Early each month you get a short email about the month before: the articles that went up on your site, and how often Google showed them and sent you visits. In a month with nothing new to show, we don't send it. Both emails have a link to stop them." },
   { kind: "improved", text: "The month calendar on Overview now shows every article day left this month, not only the next one. Days with no topic chosen yet read \"Planned\": the topic is picked that morning. The Queue page's week shows them too." },
+  { kind: "new", text: "We now email you when your articles reach a milestone on Google: your first click, then 10, 100 and 1,000 clicks, and 1,000 and 10,000 times shown in search. Each one is sent once, never more than one a week, and the same link stops them." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
