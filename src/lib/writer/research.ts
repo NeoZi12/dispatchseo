@@ -545,7 +545,14 @@ export async function buildSiteBrief(project: Project, keyword: string): Promise
   return {
     name: profile.name,
     url: profile.url || `https://${own}`,
-    about: [profile.tagline, profile.short, profile.long].filter(Boolean).join(" "),
+    // Each part ends as a sentence: a tagline has no full stop of its own,
+    // and joined bare it ran into the description - the closing line of an
+    // article read "…hosting built for India CrateHost offers…" (2026-12-11).
+    about: [profile.tagline, profile.short, profile.long]
+      .map((part) => (part ?? "").trim())
+      .filter(Boolean)
+      .map((part) => (/[.!?。！？…]$/.test(part) ? part : `${part}.`))
+      .join(" "),
     tone: prefs.house_rules,
     pages,
     queries,
