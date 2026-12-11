@@ -197,6 +197,24 @@ function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 }
 
+/** A number with its label, for a row of up to three. One row even on a
+ *  phone: three short numbers fit, and a stack of tiles pushed the articles
+ *  below the fold. */
+function tile(n: number, label: string, width = "33%"): string {
+  return (
+    `<td valign="top" width="${width}" style="padding:0 4px;font-family:${FONT}">` +
+    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd"><tr>` +
+    `<td style="padding:12px 12px">` +
+    `<p class="e-ink" style="margin:0;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${n.toLocaleString("en-US")}</p>` +
+    `<p class="e-mute" style="margin:4px 0 0;font-size:13px;line-height:1.35;color:${C.mute}">${label}</p>` +
+    `</td></tr></table></td>`
+  );
+}
+
+function tileRow(tiles: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${tiles}</tr></table>`;
+}
+
 const bold = (s: string) => `<strong class="e-ink" style="color:${C.ink}">${esc(s)}</strong>`;
 
 /** Subject + preheader + plain-text body, kept beside the HTML so the three
@@ -370,6 +388,104 @@ export function firstImpressionsHtml(v: FirstImpressionsEmail): string {
   return firstImpressionsEmail(v).html;
 }
 
+// ---- "100 clicks from Google" (once per milestone, milestones.ts) -----------
+
+export type MilestoneEmail = {
+  base: string;
+  domain: string;
+  kind: "clicks" | "impressions";
+  /** The rung just passed: 1, 10, 100... clicks; 1,000, 10,000... impressions. */
+  threshold: number;
+  /** What the site's articles have had from Google so far, all of them. */
+  clicks: number;
+  impressions: number;
+  /** The article with the most of `kind`. */
+  title: string;
+  url: string;
+  dashboard: string;
+  stopUrl?: string | null;
+};
+
+export function milestoneEmail(v: MilestoneEmail): EmailParts {
+  const n = v.threshold.toLocaleString("en-US");
+  const firstClick = v.kind === "clicks" && v.threshold === 1;
+
+  // Same wording rule as above: impressions are times Google SHOWED an
+  // article. And nothing here promises what comes next.
+  const copy = firstClick
+    ? {
+        subject: `🎉 Your first click from Google on ${v.domain}`,
+        h1: "Your first click from Google 🎉",
+        lead: `Someone searched Google, found this article and clicked through to ${bold(v.domain)}.`,
+        leadText: `Someone searched Google, found this article and clicked through to ${v.domain}.`,
+        pill: "First click",
+        preheader: `Someone found "${v.title}" on Google and clicked.`,
+        quote: "First visitor through the door!",
+        note: `You get this email once, for the first click from Google on ${esc(v.domain)}.`,
+      }
+    : v.kind === "clicks"
+      ? {
+          subject: `🎉 ${n} clicks from Google on ${v.domain}`,
+          h1: `${n} clicks from Google 🎉`,
+          lead: `People have clicked through from Google to your articles on ${bold(v.domain)} ${bold(`${n} times`)}.`,
+          leadText: `People have clicked through from Google to your articles on ${v.domain} ${n} times.`,
+          pill: "Most clicked",
+          preheader: `The most clicked one is "${v.title}".`,
+          quote: `${n} clicks on the board. Back to my desk!`,
+          note: `You get this email once, when your articles pass ${n} clicks from Google.`,
+        }
+      : {
+          subject: `🔎 Your articles on ${v.domain}: shown on Google ${n} times`,
+          h1: `Shown on Google ${n} times 🔎`,
+          lead: `Google has shown your articles on ${bold(v.domain)} in search ${bold(`${n} times`)}.`,
+          leadText: `Google has shown your articles on ${v.domain} in search ${n} times.`,
+          pill: "Shown most",
+          preheader: `The one it shows most is "${v.title}".`,
+          quote: "That's a lot of search results. I'll keep writing.",
+          note: `You get this email once, when Google has shown your articles ${n} times.`,
+        };
+
+  // Both totals, the milestone's own first. Two tiles sit at half width.
+  const clicksTile = v.clicks > 0 ? tile(v.clicks, v.clicks === 1 ? "click from Google" : "clicks from Google", "50%") : "";
+  const shownTile = v.impressions > 0 ? tile(v.impressions, v.impressions === 1 ? "time shown on Google" : "times shown on Google", "50%") : "";
+  const tiles = v.kind === "clicks" ? clicksTile + shownTile : shownTile + clicksTile;
+  const totalsText =
+    [v.clicks > 0 ? plural(v.clicks, "click from Google", "clicks from Google") : "", v.impressions > 0 ? `shown on Google ${plural(v.impressions, "time", "times")}` : ""]
+      .filter(Boolean)
+      .join(", ");
+
+  const rows =
+    headline(esc(copy.h1), copy.lead) +
+    (tiles ? block(tileRow(tiles), 22) : "") +
+    block(articleCard(v.title, v.url, null, copy.pill), tiles ? 12 : 22) +
+    block(button(v.dashboard, "See it in your dashboard")) +
+    GAP +
+    signoff(v.base, copy.quote, { href: v.dashboard, label: "Open your dashboard" });
+
+  return {
+    subject: copy.subject,
+    text:
+      `${copy.h1}\n\n${copy.leadText}\n\n${copy.pill}: ${v.title}\n${v.url}\n\n` +
+      (totalsText ? `So far: ${totalsText}.\n\n` : "") +
+      `Your dashboard: ${v.dashboard}` +
+      textFooter(v.stopUrl),
+    headers: stopHeaders(v.stopUrl),
+    html: shell({
+      base: v.base,
+      title: copy.subject,
+      preheader: copy.preheader,
+      hero: { src: EMAIL_ART.live, alt: "The DispatchSEO dispatcher waving from his desk" },
+      rows,
+      note: copy.note,
+      stopUrl: v.stopUrl,
+    }),
+  };
+}
+
+export function milestoneHtml(v: MilestoneEmail): string {
+  return milestoneEmail(v).html;
+}
+
 // ---- "Your <month>" (monthly, only with something to show) -----------------
 
 export type MonthlySummaryEmail = {
@@ -388,16 +504,6 @@ export type MonthlySummaryEmail = {
 };
 
 export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
-  const tile = (n: number, label: string) =>
-    // One row even on a phone: three short numbers fit, and a stack of
-    // tiles pushed the articles below the fold.
-    `<td valign="top" width="33%" style="padding:0 4px;font-family:${FONT}">` +
-    `<table role="presentation" class="e-sub" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line};border-radius:14px;background:#faf9fd"><tr>` +
-    `<td style="padding:12px 12px">` +
-    `<p class="e-ink" style="margin:0;font-size:24px;line-height:1.1;font-weight:800;letter-spacing:-0.02em;color:${C.ink}">${n.toLocaleString("en-US")}</p>` +
-    `<p class="e-mute" style="margin:4px 0 0;font-size:13px;line-height:1.35;color:${C.mute}">${label}</p>` +
-    `</td></tr></table></td>`;
-
   const g = v.google;
   const tiles =
     (v.published > 0 ? tile(v.published, v.published === 1 ? "new article" : "new articles") : "") +
@@ -416,7 +522,7 @@ export function monthlySummaryEmail(v: MonthlySummaryEmail): EmailParts {
 
   const rows =
     headline(`Your ${esc(v.month)} 📈`, `Here's how ${bold(v.domain)} did.`) +
-    block(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${tiles}</tr></table>`, 22) +
+    block(tileRow(tiles), 22) +
     (list
       ? block(
           `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${list}</table>` +

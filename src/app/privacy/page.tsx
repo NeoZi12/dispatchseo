@@ -208,8 +208,9 @@ export default function PrivacyPage() {
           further down. We use this to run your account and to email you about it: service
           messages (your first article is live, an article is waiting for your review, new
           articles on the free plan are about to pause) and progress updates (the first time
-          Google shows one of your articles, and a monthly recap of what went up and how often
-          Google showed it). Every progress update has a link to stop them, and stopping them
+          Google shows one of your articles, milestones such as your first click from Google,
+          and a monthly recap of what went up and how often Google showed it). Every progress
+          update has a link to stop them, and stopping them
           changes nothing else about your account. <Term>Legal basis:</Term> performance of our
           contract with you.
         </p>

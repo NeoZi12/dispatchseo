@@ -1,4 +1,4 @@
-import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarningHtml, reviewReadyEmail } from "@/lib/email/templates";
+import { firstArticleHtml, firstImpressionsHtml, milestoneHtml, monthlySummaryHtml, pauseWarningHtml, reviewReadyEmail } from "@/lib/email/templates";
 
 // Dev-only design review of the customer emails, with fixtures: renders the
 // exact HTML the senders hand Resend, and sends nothing. Same contract as
@@ -11,6 +11,10 @@ import { firstArticleHtml, firstImpressionsHtml, monthlySummaryHtml, pauseWarnin
 //   /email-preview?email=pause            the free plan's pause warning
 //   /email-preview?email=review           "ready for your review" (paid, review mode)
 //   /email-preview?email=first-impressions "Google is showing your article"
+//   /email-preview?email=first-click      a milestone: the first click from Google
+//   /email-preview?email=clicks-100       ...100 clicks
+//   /email-preview?email=shown-1000       ...shown on Google 1,000 times
+//   /email-preview?email=shown-1000-no-clicks  ...with no click yet (one tile)
 //   /email-preview?email=monthly          the monthly summary
 //   /email-preview?email=monthly-no-google  ...for a site without Search Console
 //
@@ -45,6 +49,18 @@ function render(name: string, base: string): string | null {
       return reviewReadyEmail({ base, domain: FIXTURE.domain, title: FIXTURE.title, link: `${base}/review/x`, settings: `${base}/settings`, first: false }).html;
     case "first-impressions":
       return firstImpressionsHtml({ base, domain: FIXTURE.domain, title: FIXTURE.title, url: FIXTURE.url, impressions: 37, dashboard: `${base}/dashboard` });
+    case "first-click":
+    case "clicks-100":
+    case "shown-1000":
+    case "shown-1000-no-clicks": {
+      const m = {
+        "first-click": { kind: "clicks" as const, threshold: 1, clicks: 1, impressions: 212 },
+        "clicks-100": { kind: "clicks" as const, threshold: 100, clicks: 104, impressions: 8431 },
+        "shown-1000": { kind: "impressions" as const, threshold: 1000, clicks: 12, impressions: 1037 },
+        "shown-1000-no-clicks": { kind: "impressions" as const, threshold: 1000, clicks: 0, impressions: 1012 },
+      }[name];
+      return milestoneHtml({ base, domain: FIXTURE.domain, title: FIXTURE.title, url: FIXTURE.url, dashboard: `${base}/dashboard`, stopUrl: `${base}/api/email/stop?u=x&s=y`, ...m });
+    }
     case "monthly":
     case "monthly-no-google":
       return monthlySummaryHtml({
@@ -64,7 +80,7 @@ function render(name: string, base: string): string | null {
   }
 }
 
-const NAMES = ["first-article", "first-article-no-cover", "pause", "review", "first-impressions", "monthly", "monthly-no-google"];
+const NAMES = ["first-article", "first-article-no-cover", "pause", "review", "first-impressions", "first-click", "clicks-100", "shown-1000", "shown-1000-no-clicks", "monthly", "monthly-no-google"];
 
 export function GET(req: Request): Response {
   if (process.env.NODE_ENV === "production") return new Response("Not found", { status: 404 });

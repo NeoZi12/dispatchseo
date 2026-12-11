@@ -27,7 +27,7 @@ export function GET(req: Request): Response {
   const { u, s } = params(req.url);
   if (!validStop(u, s)) return page(BAD);
   return page(
-    `<h1>Stop these updates?</h1><p>You won't get "Google is showing your article" or the monthly recap anymore. Your articles keep going out as before.</p>` +
+    `<h1>Stop these updates?</h1><p>You won't get the emails about your articles on Google (the first time one is shown, your first click, milestones) or the monthly recap anymore. Your articles keep going out as before.</p>` +
       `<form method="post"><button type="submit">Stop them</button></form>`,
   );
 }

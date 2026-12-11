@@ -3,7 +3,8 @@ import { db } from "./db";
 import { captureServer } from "./posthog-server";
 
 // "Stop these updates" for the optional owner emails (good-news-email.ts:
-// "Google is showing your article" and the monthly recap). The account's
+// "Google is showing your article", the milestones and the monthly recap).
+// One stop covers all of them. The account's
 // service emails (first article live, ready for review, the free plan's
 // pause warning) carry no stop link: they are about the account itself.
 //

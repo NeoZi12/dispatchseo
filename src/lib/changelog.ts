@@ -722,6 +722,7 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "improved", text: "If Google is showing your site but nobody has clicked yet, the Overview's big chart now shows the times you showed up, so it opens on a number that is moving. It goes back to people from Google on your first click." },
   { kind: "improved", text: "The sidebar now shows who you're signed in as, under Log out: your name if you signed in with Google or GitHub, otherwise your email." },
   { kind: "improved", text: "The month calendar on Overview now shows every article day left this month, not only the next one. Days with no topic chosen yet read \"Planned\": the topic is picked that morning. The Queue page's week shows them too." },
+  { kind: "new", text: "We now email you when your articles reach a milestone on Google: your first click, then 10, 100 and 1,000 clicks, and 1,000 and 10,000 times shown in search. Each one is sent once, never more than one a week, and the same link stops them." },
 ];
 
 // Newest first. The head of this list is what the banner announces.
