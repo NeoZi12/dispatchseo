@@ -729,6 +729,8 @@ export const UNRELEASED: { kind: ChangeKind; text: string }[] = [
   { kind: "fixed", text: "The closing line that names your site at the end of an article now reads as one clean sentence. Before, your tagline and your description could run into each other." },
   { kind: "fixed", text: "An article no longer links the same page of your site twice in one sentence." },
   { kind: "improved", text: "If we can't add a blog to your site during setup, the screen now says what would work: a blog of your own at /blog, with each post saved as a Markdown file in your repository. Add one, press \"check again\", and setup carries on. Before, that screen was a dead end." },
+  { kind: "improved", text: "Articles now read your own most related pages before they are written, so they can state your real prices and plans, exactly as your page gives them. Before, an article could say a price was unknown while your own pricing page listed it." },
+  { kind: "improved", text: "When a business that sells what you sell shows up in the research, the article still learns from its page but no longer walks your reader through signing up there. Steps that need a provider are written so they work with any provider." },
 ];
 
 // Newest first. The head of this list is what the banner announces.

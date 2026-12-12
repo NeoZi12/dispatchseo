@@ -48,7 +48,21 @@ export type SiteBrief = {
   /** The site's own pages that relate to the keyword: citable as [S1]…
    *  `snippet` is what the crawl knows about the page beyond its title (its
    *  keywords), the passage an [S<n>] claim is judged against. */
-  pages: { n: number; url: string; title: string; why: string; snippet?: string }[];
+  pages: {
+    n: number;
+    url: string;
+    title: string;
+    why: string;
+    snippet?: string;
+    /** What the page itself says, as verbatim quotes (research.ts
+     *  readOwnPage): its prices, plans, limits. Only the top pages are read,
+     *  and only on runs researched from 2026-12-11. */
+    says?: string[];
+  }[];
+  /** Hosts among the fact sheet's sources that sell what this site sells
+   *  (research.ts findRivals). Per site, which is why it is here and not on
+   *  the shared sheet. Absent on runs researched before 2026-12-11. */
+  rivals?: string[];
   /** Search Console queries this site already gets impressions for. */
   queries: { query: string; impressions: number; position: number }[];
   /** Keyword already ranks on an existing page of this site. */
@@ -424,8 +438,16 @@ export function bannedPhraseHits(markdown: string): string[] {
 
 export function renderSheet(sheet: FactSheet, brief: SiteBrief | null): string {
   const lines: string[] = ["SOURCES (cite by number):"];
+  const rivals = new Set(brief?.rivals ?? []);
+  const isRival = (host: string) => rivals.has(host.replace(/^www\./, "").toLowerCase());
   for (const s of sheet.sources) {
-    lines.push(`[${s.n}] ${s.title ?? s.url} - ${s.host} (${s.type}${s.date ? `, ${s.date.slice(0, 10)}` : ""}) ${s.url}`);
+    lines.push(`[${s.n}] ${s.title ?? s.url} - ${s.host} (${s.type}${isRival(s.host) ? ", RIVAL of this site" : ""}${s.date ? `, ${s.date.slice(0, 10)}` : ""}) ${s.url}`);
+  }
+  if (sheet.sources.some((s) => isRival(s.host))) {
+    lines.push(
+      "",
+      "RIVALS: a source marked RIVAL sells what this site sells. Its page is evidence for how the thing works (the steps of the task itself, specs, limits, pitfalls) and is cited like any other source. It is never where the article sends the reader: no section's steps are a rival's sign-up, order form or control panel, and no rival is recommended for something this site itself offers. Where the task needs a provider, write the steps so they hold with any provider.",
+    );
   }
   if (brief?.ownerFacts?.length) {
     lines.push(
@@ -435,8 +457,11 @@ export function renderSheet(sheet: FactSheet, brief: SiteBrief | null): string {
     );
   }
   if (brief?.pages.length) {
-    lines.push("", "THIS SITE'S OWN PAGES (cite as [S<n>], link inline where they genuinely help):");
-    for (const p of brief.pages) lines.push(`[S${p.n}] ${p.title} - ${p.url} (${p.why}${p.snippet ? `; about: ${p.snippet}` : ""})`);
+    lines.push("", "THIS SITE'S OWN PAGES (cite as [S<n>], link inline where they genuinely help). Lines under a page are what that page SAYS, verbatim: this site's own prices, plans and limits, facts like any other, stated exactly as written and cited [S<n>]. One line is one plan or one statement (\" · \" separates the lines of one card): never join a figure from one line to a detail from another:");
+    for (const p of brief.pages) {
+      lines.push(`[S${p.n}] ${p.title} - ${p.url} (${p.why}${p.snippet ? `; about: ${p.snippet}` : ""})`);
+      for (const q of p.says ?? []) lines.push(`  says: "${q}"`);
+    }
   }
   lines.push("", "FACTS (each with the verbatim passage it came from):");
   for (const f of sheet.facts) {
@@ -461,7 +486,7 @@ export function renderSheet(sheet: FactSheet, brief: SiteBrief | null): string {
  *  fact sheet does not carry. */
 export function briefText(brief: SiteBrief | null): string {
   if (!brief) return "";
-  return [brief.about, brief.tone, ...(brief.ownerFacts ?? []), ...brief.pages.map((p) => `${p.title} ${p.why}`)].join("\n");
+  return [brief.about, brief.tone, ...(brief.ownerFacts ?? []), ...brief.pages.map((p) => `${p.title} ${p.why}`), ...brief.pages.flatMap((p) => p.says ?? [])].join("\n");
 }
 
 /** Does the draft use one of the owner's facts? A fact counts when its
