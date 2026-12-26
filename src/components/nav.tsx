@@ -777,10 +777,12 @@ type SettingsMenuProps = {
   billing: boolean;
   plan: PlanChip | null;
   onNavigate?: () => void;
+  // The way back leads to Home, so it carries Home's failing-job dot.
+  failing?: boolean;
 };
 
 // The settings face of the sidebar: the way back, then the menu in groups.
-function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigate, section }: SettingsMenuProps & { section: string | null }) {
+function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigate, failing = false, section }: SettingsMenuProps & { section: string | null }) {
   const big = mode === "hosted";
   // The pane on screen: an unknown or missing ?section= is the first one,
   // the same fallback the page itself makes.
@@ -798,6 +800,7 @@ function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigat
           <BackIcon className={`${ICON[big ? "big" : "normal"]} shrink-0 text-ink-muted`} />
           Settings
           <span className="sr-only">, back to your dashboard</span>
+          {failing ? <AlertDot /> : null}
         </Link>
       ) : (
         // No site: there is no dashboard to go back to, so it's a title.
@@ -892,7 +895,7 @@ export function Sidebar({
           picker can never be clipped off the bottom of the screen. */}
       <nav className={`min-h-0 flex-1 overflow-y-auto px-3 pb-3 ${mode === "hosted" ? "pt-5" : "pt-3"}`}>
         {inSettings ? (
-          <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} />
+          <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} failing={failing} />
         ) : hasProject ? (
           <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} failing={failing} />
         ) : (
@@ -1020,7 +1023,7 @@ export function MobileNav({
                 outside the scroll area so it can't be clipped off the bottom. */}
             <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
               {inSettings ? (
-                <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} onNavigate={() => setOpen(false)} />
+                <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} failing={failing} onNavigate={() => setOpen(false)} />
               ) : hasProject ? (
                 <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} failing={failing} />
               ) : (
