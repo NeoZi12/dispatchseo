@@ -30,7 +30,8 @@ import { GlanceSection } from "@/components/glance-stats";
 import { FREE_BACKLINKS, PAID_BACKLINKS } from "@/lib/playbook-data";
 import { getActivityReport, type ActivityLine } from "@/lib/activity";
 import {
-  getCronHealth,
+  homeCronHealth,
+  homeJobIssues,
   criticalCronIssues,
   hostedSiteIssues,
   isManualReviewNotice,
@@ -545,7 +546,7 @@ export default async function Home({
     // deployment-wide jobs (daily-ranks, deploy-check, secrets-canary) that
     // belong to us as the operator. Passing the slug scopes it; self-host
     // (single owner) keeps the full deployment view.
-    getCronHealth(isCloudMode() ? project.slug : undefined),
+    homeCronHealth(isCloudMode() ? project.slug : undefined),
     // Both were sequential awaits further down - each one stalled the whole
     // render on its first (uncached) call, so they ride the big fan-out now.
     canMerge(project),
@@ -579,9 +580,7 @@ export default async function Home({
   // its own (see the deploy-check report handler), so there is nothing for the
   // customer to know or do and the notice stays hidden entirely. Self-host has
   // no App, so there it stays: applying the pack is the owner's job.
-  const jobIssues = cronHealth
-    .filter((h) => !isCloudMode() || h.job.includes(`--${project.slug}`))
-    .filter((h) => !h.ok || h.stale || h.blocked_on_review);
+  const jobIssues = homeJobIssues(cronHealth, project.slug);
   const updateNotices = isCloudMode() ? [] : jobIssues.filter((h) => h.update_available);
 
   // Agent-quota waits split off the same way, and for the same reason: the

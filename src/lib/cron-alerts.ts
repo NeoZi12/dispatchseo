@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { db } from "./db";
 import { isCloudMode, isLocalBackendUrl } from "./cloud";
 import { listProjects, effectiveAutomations } from "./projects";
@@ -785,6 +786,39 @@ export async function hostedSiteIssues(project: Pick<Project, "id" | "slug" | "c
   if (error || !data) return [];
   const since = project.created_at ? new Date(project.created_at).getTime() : 0;
   return criticalCronIssues(deriveHealth(data as RunRow[], project.slug, since, new Set()));
+}
+
+/** Home's agent-mode view of getCronHealth: on cloud only this site's own
+ *  jobs (a tenant can't act on the operator's global ones), and only the rows
+ *  with something to say. The red panel, the quiet notices and the sidebar's
+ *  Home dot (homeHasCriticalIssue) all start from this one list. */
+export function homeJobIssues(health: CronHealth[], projectSlug: string): CronHealth[] {
+  return health
+    .filter((h) => !isCloudMode() || h.job.includes(`--${projectSlug}`))
+    .filter((h) => !h.ok || h.stale || h.blocked_on_review);
+}
+
+/** getCronHealth as Home reads it, once per request: the dashboard layout
+ *  (the sidebar dot) and Home itself ask for the same rows on the same render. */
+export const homeCronHealth = cache((projectSlug: string | undefined) => getCronHealth(projectSlug));
+
+/** Whether Home's red panel has anything in it, for the dot on the sidebar's
+ *  Home row (dashboard layout.tsx) - so a failing job is visible from every
+ *  dashboard page, not only from Home. The same reads and the same bar as the
+ *  panel itself: hostedSiteIssues for a hosted site (less the pause row a
+ *  paused site already explains, as SiteIssues does), criticalCronIssues over
+ *  homeJobIssues otherwise. A failed read is no dot, never a broken page. */
+export async function homeHasCriticalIssue(project: Project, hosted: boolean): Promise<boolean> {
+  try {
+    if (hosted) {
+      const issues = await hostedSiteIssues(project);
+      return issues.some((h) => !(project.writer_paused_at && h.job.startsWith("autopilot-pause--")));
+    }
+    const health = await homeCronHealth(isCloudMode() ? project.slug : undefined);
+    return criticalCronIssues(homeJobIssues(health, project.slug)).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** The health rows behind a window of cron_runs (newest first): the latest

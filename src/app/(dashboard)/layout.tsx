@@ -12,6 +12,7 @@ import { getActiveProjectOrNull, scopedProjects } from "@/lib/active-project";
 import { isCloudMode } from "@/lib/cloud";
 import { currentUser } from "@/lib/cloud-auth";
 import { isOperator } from "@/lib/autopilot/operator";
+import { homeHasCriticalIssue } from "@/lib/cron-alerts";
 import { getSetupStepCached } from "@/lib/setup-path";
 import { requestOrigin } from "@/lib/request-origin";
 import { RepoCleanupBanner } from "@/components/repo-cleanup-banner";
@@ -61,7 +62,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // round trip. These were six awaits in a row (subscription, cost gate,
   // first-article card, report, setup summary, setup step), each waiting on
   // the one before it, on every dashboard page.
-  const [sub, firstArticle, report, hostedGap, setupStep] = await Promise.all([
+  const [sub, firstArticle, report, hostedGap, setupStep, failing] = await Promise.all([
     // One indexed single-row read, cloud only. Worth it: this is the only
     // thing on the dashboard that can explain why a paused account's data
     // stopped moving, and it has to be on every screen, not just the one the
@@ -95,6 +96,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
           .then((h) => getSetupStepCached(active.slug, requestOrigin(h)))
           .catch(() => null)
       : Promise.resolve(null),
+    // The sidebar's dot on Home: whether Home's red failing-job panel has
+    // anything in it, so it can be seen from every dashboard page. Read on the
+    // server (cron-alerts uses the service-role client) and handed down as a
+    // boolean; Home's own read of the same rows is deduped (homeCronHealth).
+    active ? homeHasCriticalIssue(active, hosted) : Promise.resolve(false),
   ]);
   // A signed-in visit is what keeps a free site's articles coming (60-day
   // pause, lib/free-gate.ts). After the response, at most one write a day.
@@ -217,7 +223,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* Arrival pace: full on first load, quick on in-app navigation. */}
       <ArrivalMode />
       {user && <PostHogIdentify userId={user.id} email={user.email} />}
-      <Sidebar billing={billing} hasProject={active != null} plan={navPlan} free={free} waiting={showFirstArticle} mode={hosted ? "hosted" : "agent"} owner={owner} switcher={switcher} account={account} />
+      <Sidebar billing={billing} hasProject={active != null} plan={navPlan} free={free} waiting={showFirstArticle} failing={failing} mode={hosted ? "hosted" : "agent"} owner={owner} switcher={switcher} account={account} />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* One row on every size. Desktop keeps the three-up grid (empty /
             centered title / mode); the site picker that used to sit on the
@@ -228,7 +234,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <header className="sticky top-0 z-20 border-b border-line-soft bg-canvas/90 backdrop-blur">
           <div className="flex h-14 items-center gap-2 px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none md:gap-2">
-              <MobileNav billing={billing} hasProject={active != null} plan={navPlan} free={free} waiting={showFirstArticle} mode={hosted ? "hosted" : "agent"} owner={owner} switcher={switcher} account={account} />
+              <MobileNav billing={billing} hasProject={active != null} plan={navPlan} free={free} waiting={showFirstArticle} failing={failing} mode={hosted ? "hosted" : "agent"} owner={owner} switcher={switcher} account={account} />
               <Link href="/dashboard" className="shrink-0 md:hidden" aria-label="DispatchSEO home">
                 <DispatchMark className="h-7 w-auto" />
               </Link>
