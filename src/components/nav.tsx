@@ -481,10 +481,14 @@ function SidebarLink({
   big = false,
   active: activeOverride,
   onNavigate,
+  alert = false,
 }: {
   link: NavLink;
   pathname: string;
   big?: boolean;
+  // Something on this row's page needs the owner: a red dot, said in words
+  // for screen readers too (AlertDot).
+  alert?: boolean;
   // Right-aligned adornment for the row - a lock, the plan pill. Only honored
   // on internal links; the external ones already end in their own
   // open-in-new-tab arrow.
@@ -534,7 +538,7 @@ function SidebarLink({
     >
       <link.Icon className={`${ICON[big ? "big" : "normal"]} shrink-0 ${active ? "text-accent" : "text-ink-faint"}`} />
       {link.label}
-      {trailing}
+      {alert ? <AlertDot /> : trailing}
     </Link>
   );
 }
@@ -606,6 +610,21 @@ function NoSiteNote() {
   );
 }
 
+// The Home row's failing-job dot. Home's red panel is the only place that says
+// a job is broken, and an owner sitting on Rankings or Trends never sees it -
+// so the row that leads there carries it, from every page. Colour alone is not
+// the message: the label rides along for screen readers.
+const FAILING_LABEL = "a background job is failing";
+
+function AlertDot() {
+  return (
+    <span className="ml-auto flex items-center" title="A background job is failing - open Home to see it">
+      <span className="h-2 w-2 rounded-full bg-red-400 shadow-[0_0_0_3px_rgba(248,113,113,0.18)]" aria-hidden="true" />
+      <span className="sr-only">, {FAILING_LABEL}</span>
+    </span>
+  );
+}
+
 // The hosted screens a free-tier site sees locked: the page still opens and
 // says what it holds and how to get it (billing.ts isFreePlan decides who is
 // free). Overview and Articles stay open - they are the proof it works.
@@ -655,7 +674,7 @@ function WaitingLink({ link, big }: { link: NavLink; big: boolean }) {
   );
 }
 
-function NavGroups({ mode, pathname, free = false, tools = true, waiting = false }: { mode: NavMode; pathname: string; free?: boolean; tools?: boolean; waiting?: boolean }) {
+function NavGroups({ mode, pathname, free = false, tools = true, waiting = false, failing = false }: { mode: NavMode; pathname: string; free?: boolean; tools?: boolean; waiting?: boolean; failing?: boolean }) {
   const groups = groupsFor(mode).map((g) => (mode === "hosted" && !tools ? { ...g, links: g.links.filter((l) => l.href !== "/tools") } : g));
   return (
     <>
@@ -673,6 +692,7 @@ function NavGroups({ mode, pathname, free = false, tools = true, waiting = false
                 link={l}
                 pathname={pathname}
                 big={mode === "hosted"}
+                alert={failing && l.href === "/dashboard"}
                 trailing={free && mode === "hosted" && LOCKED_ON_FREE.has(l.href) ? <LockMark /> : undefined}
               />
             ),
@@ -757,10 +777,12 @@ type SettingsMenuProps = {
   billing: boolean;
   plan: PlanChip | null;
   onNavigate?: () => void;
+  // The way back leads to Home, so it carries Home's failing-job dot.
+  failing?: boolean;
 };
 
 // The settings face of the sidebar: the way back, then the menu in groups.
-function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigate, section }: SettingsMenuProps & { section: string | null }) {
+function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigate, failing = false, section }: SettingsMenuProps & { section: string | null }) {
   const big = mode === "hosted";
   // The pane on screen: an unknown or missing ?section= is the first one,
   // the same fallback the page itself makes.
@@ -778,6 +800,7 @@ function SettingsMenuList({ mode, pathname, hasProject, billing, plan, onNavigat
           <BackIcon className={`${ICON[big ? "big" : "normal"]} shrink-0 text-ink-muted`} />
           Settings
           <span className="sr-only">, back to your dashboard</span>
+          {failing ? <AlertDot /> : null}
         </Link>
       ) : (
         // No site: there is no dashboard to go back to, so it's a title.
@@ -829,9 +852,12 @@ export function Sidebar({
   owner = false,
   free = false,
   waiting = false,
+  failing = false,
   switcher = null,
   account = null,
 }: {
+  /** Home's red panel has something in it (homeHasCriticalIssue): dot on Home. */
+  failing?: boolean;
   /** Who is signed in, shown on the Log out row (null on self-host). */
   account?: Account | null;
   /** The site picker, for the foot of the sidebar (the layout builds it). */
@@ -869,9 +895,9 @@ export function Sidebar({
           picker can never be clipped off the bottom of the screen. */}
       <nav className={`min-h-0 flex-1 overflow-y-auto px-3 pb-3 ${mode === "hosted" ? "pt-5" : "pt-3"}`}>
         {inSettings ? (
-          <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} />
+          <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} failing={failing} />
         ) : hasProject ? (
-          <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} />
+          <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} failing={failing} />
         ) : (
           <>
             <NoSiteNote />
@@ -898,9 +924,12 @@ export function MobileNav({
   owner = false,
   free = false,
   waiting = false,
+  failing = false,
   switcher = null,
   account = null,
 }: {
+  /** Home's red panel has something in it (homeHasCriticalIssue): dot on Home. */
+  failing?: boolean;
   account?: Account | null;
   switcher?: React.ReactNode;
   /** The first article is still being written: only Overview is open (WaitingLink). */
@@ -950,11 +979,15 @@ export function MobileNav({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Open navigation menu"
+        aria-label={failing && hasProject ? `Open navigation menu, ${FAILING_LABEL}` : "Open navigation menu"}
         aria-expanded={open}
-        className={`-ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink ${FOCUS_RING}`}
+        className={`relative -ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink ${FOCUS_RING}`}
       >
         <MenuIcon className="h-5 w-5" />
+        {/* The drawer hides the Home row on a phone, so its dot shows here too. */}
+        {failing && hasProject ? (
+          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-400 ring-2 ring-canvas" aria-hidden="true" />
+        ) : null}
       </button>
 
       {/* Portaled to <body>, NOT rendered in place. The topbar this lives in
@@ -990,9 +1023,9 @@ export function MobileNav({
                 outside the scroll area so it can't be clipped off the bottom. */}
             <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
               {inSettings ? (
-                <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} onNavigate={() => setOpen(false)} />
+                <SettingsMenu mode={mode} pathname={pathname} hasProject={hasProject} billing={billing} plan={plan} failing={failing} onNavigate={() => setOpen(false)} />
               ) : hasProject ? (
-                <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} />
+                <NavGroups mode={mode} pathname={pathname} free={free} tools={owner || !billing} waiting={waiting} failing={failing} />
               ) : (
                 <>
                   <NoSiteNote />
